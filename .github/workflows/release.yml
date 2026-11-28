@@ -19,13 +19,18 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'npm'
 
-      - name: Install dependencies
+      - name: Install dependencies and generate Prisma client
+        shell: pwsh
+        env:
+          DATABASE_URL: "file:./dev.db"
         run: |
-          npm ci
-          npm ci --prefix backend
-          npm ci --prefix frontend
+          if (Test-Path "package-lock.json") { npm ci } else { npm install }
+          if (Test-Path "backend/package-lock.json") { npm ci --prefix backend } else { npm install --prefix backend }
+          if (Test-Path "frontend/package-lock.json") { npm ci --prefix frontend } else { npm install --prefix frontend }
+          if (Test-Path "backend/prisma/schema.prisma") {
+            .\backend\node_modules\.bin\prisma generate --schema=backend/prisma/schema.prisma
+          }
 
       - name: Build frontend and Windows installer
         env:
@@ -42,13 +47,18 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: 'npm'
 
-      - name: Install dependencies
+      - name: Install dependencies and generate Prisma client
+        env:
+          DATABASE_URL: "file:./dev.db"
         run: |
-          npm ci
-          npm ci --prefix backend
-          npm ci --prefix frontend
+          export PATH="$(npm prefix -g)/bin:$PATH"
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+          if [ -f backend/package-lock.json ]; then npm ci --prefix backend; else npm install --prefix backend; fi
+          if [ -f frontend/package-lock.json ]; then npm ci --prefix frontend; else npm install --prefix frontend; fi
+          if [ -f backend/prisma/schema.prisma ]; then
+            ./backend/node_modules/.bin/prisma generate --schema=backend/prisma/schema.prisma
+          fi
 
       - name: Build frontend and Linux AppImage
         env:
