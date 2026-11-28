@@ -1,45 +1,44 @@
 {
   "name": "aprovado-desktop",
-  "version": "1.0.6",
+  "version": "1.0.5",
   "main": "electron/main.cjs",
   "scripts": {
-    "dev": "concurrently -n BACKEND,FRONTEND -c cyan,magenta \"npm run dev --prefix backend\" \"npm run dev --prefix frontend\"",
     "build:frontend": "npm run build --prefix frontend",
-    "dist": "npm run build:frontend && electron-builder",
     "release": "npm run build:frontend && electron-builder --publish always"
   },
+  "dependencies": {
+    "electron-updater": "^6.0.0"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
   "build": {
-    "appId": "com.aprovado.desktop",
+    "appId": "com.xenoinfo007.aprovado",
     "productName": "Aprovado",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
     "files": [
       "electron/**/*",
-      "frontend/dist/**/*"
+      "frontend/dist/**/*",
+      "backend/**/*",
+      "!backend/node_modules/.cache/**/*"
     ],
-    "extraResources": [
-      {
-        "from": "backend",
-        "to": "backend",
-        "filter": [
-          "**/*",
-          "!prisma/dev.db"
-        ]
-      }
-    ],
-    "win": {
-      "target": "nsis"
-    },
-    "linux": {
-      "target": "AppImage"
-    },
     "publish": [
       {
         "provider": "github",
         "owner": "Xenoinfo007",
         "repo": "aprovado-clone"
       }
-    ]
-  },
-  "dependencies": {
-    "electron-updater": "^6.8.11"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Utility"
+    }
   }
 }
