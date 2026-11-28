@@ -52,6 +52,10 @@ function createWindow() {
 function setupAutoUpdater() {
   autoUpdater.autoDownload = true;
 
+  autoUpdater.on('error', (err) => {
+    console.error('[autoUpdater] Erro ao verificar atualização:', err?.message || err);
+  });
+
   autoUpdater.on('update-available', () => {
     console.log('Nova atualização encontrada. Baixando em segundo plano...');
   });
@@ -74,7 +78,9 @@ function setupAutoUpdater() {
   });
 
   if (app.isPackaged) {
-    autoUpdater.checkForUpdatesAndNotify();
+    autoUpdater.checkForUpdatesAndNotify().catch((err) => {
+      console.error('[autoUpdater] Falha ao checar atualizações:', err?.message || err);
+    });
   }
 }
 
