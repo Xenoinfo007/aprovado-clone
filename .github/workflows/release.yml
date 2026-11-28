@@ -26,7 +26,7 @@ jobs:
           DATABASE_URL: "file:./dev.db"
         run: |
           if (Test-Path "package-lock.json") { npm ci } else { npm install }
-          npm install --no-save electron-builder
+          npm install --no-save electron electron-builder
           if (Test-Path "backend/package-lock.json") { npm ci --prefix backend } else { npm install --prefix backend }
           if (Test-Path "frontend/package-lock.json") { npm ci --prefix frontend } else { npm install --prefix frontend }
           if (Test-Path "backend/prisma/schema.prisma") {
@@ -57,7 +57,7 @@ jobs:
         run: |
           export PATH="$(npm prefix -g)/bin:$PATH"
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
-          npm install --no-save electron-builder
+          npm install --no-save electron electron-builder
           if [ -f backend/package-lock.json ]; then npm ci --prefix backend; else npm install --prefix backend; fi
           if [ -f frontend/package-lock.json ]; then npm ci --prefix frontend; else npm install --prefix frontend; fi
           if [ -f backend/prisma/schema.prisma ]; then
