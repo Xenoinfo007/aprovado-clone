@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { api } from '../services/api';
 
 const StudyContext = createContext();
@@ -7,13 +7,10 @@ export function StudyProvider({ children }) {
   const [subjects, setSubjects] = useState([]);
   const [activities, setActivities] = useState([]);
   const [loading, setLoading] = useState(true);
-
-  // Controle global do Modal de Edição/Criação de Atividade
   const [modalState, setModalState] = useState({ isOpen: false, activity: null, prefill: null });
 
   const fetchAll = useCallback(async () => {
     try {
-      setLoading(true);
       const [subRes, actRes] = await Promise.all([
         api.get('/subjects'),
         api.get('/activities'),
@@ -31,15 +28,15 @@ export function StudyProvider({ children }) {
     fetchAll();
   }, [fetchAll]);
 
-  const openActivityModal = (activity = null, prefill = null) => {
+  const openActivityModal = useCallback((activity = null, prefill = null) => {
     setModalState({ isOpen: true, activity, prefill });
-  };
+  }, []);
 
-  const closeActivityModal = () => {
+  const closeActivityModal = useCallback(() => {
     setModalState({ isOpen: false, activity: null, prefill: null });
-  };
+  }, []);
 
-  const saveActivity = async (payload, activityId = null) => {
+  const saveActivity = useCallback(async (payload, activityId = null) => {
     if (activityId) {
       const { data } = await api.put(`/activities/${activityId}`, payload);
       setActivities((prev) => prev.map((a) => (a.id === activityId ? data : a)));
@@ -49,39 +46,93 @@ export function StudyProvider({ children }) {
         [data, ...prev].sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt))
       );
     }
-    closeActivityModal();
-  };
+    setModalState({ isOpen: false, activity: null, prefill: null });
+  }, []);
 
-  const deleteActivity = async (activityId) => {
+  const deleteActivity = useCallback(async (activityId) => {
     await api.delete(`/activities/${activityId}`);
     setActivities((prev) => prev.filter((a) => a.id !== activityId));
-    closeActivityModal();
-  };
+    setModalState({ isOpen: false, activity: null, prefill: null });
+  }, []);
 
-  const createSubject = async (name, color) => {
+  const createSubject = useCallback(async (name, color) => {
     const { data } = await api.post('/subjects', { name, color });
     setSubjects((prev) => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)));
     return data;
-  };
+  }, []);
 
-  return (
-    <StudyContext.Provider
-      value={{
-        subjects,
-        activities,
-        loading,
-        modalState,
-        openActivityModal,
-        closeActivityModal,
-        saveActivity,
-        deleteActivity,
-        createSubject,
-        refreshData: fetchAll,
-      }}
-    >
-      {children}
-    </StudyContext.Provider>
+  const updateSubject = useCallback(async (id, name, color) => {
+    const { data } = await api.put(`/subjects/${id}`, { name, color });
+    setSubjects((prev) =>
+      prev.map((s) => (s.id === id ? data : s)).sort((a, b) => a.name.localeCompare(b.name))
+    );
+    return data;
+  }, []);
+
+  const deleteSubject = useCallback(async (id) => {
+    await api.delete(`/subjects/${id}`);
+    setSubjects((prev) => prev.filter((s) => s.id !== id));
+    setActivities((prev) => prev.filter((a) => a.subjectId !== id));
+  }, []);
+
+  const addContent = useCallback(async (subjectId, title) => {
+    const { data } = await api.post(`/subjects/${subjectId}/contents`, { title });
+    setSubjects((prev) =>
+      prev.map((s) =>
+        s.id === subjectId ? { ...s, contents: [...(s.contents || []), data] } : s
+      )
+    );
+    return data;
+  }, []);
+
+  const deleteContent = useCallback(async (subjectId, contentId) => {
+    await api.delete(`/subjects/contents/${contentId}`);
+    setSubjects((prev) =>
+      prev.map((s) =>
+        s.id === subjectId
+          ? { ...s, contents: (s.contents || []).filter((c) => c.id !== contentId) }
+          : s
+      )
+    );
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      subjects,
+      activities,
+      loading,
+      modalState,
+      openActivityModal,
+      closeActivityModal,
+      saveActivity,
+      createActivity: (payload) => saveActivity(payload, null),
+      deleteActivity,
+      createSubject,
+      updateSubject,
+      deleteSubject,
+      addContent,
+      deleteContent,
+      refreshData: fetchAll,
+    }),
+    [
+      subjects,
+      activities,
+      loading,
+      modalState,
+      openActivityModal,
+      closeActivityModal,
+      saveActivity,
+      deleteActivity,
+      createSubject,
+      updateSubject,
+      deleteSubject,
+      addContent,
+      deleteContent,
+      fetchAll,
+    ]
   );
+
+  return <StudyContext.Provider value={value}>{children}</StudyContext.Provider>;
 }
 
 export const useStudy = () => useContext(StudyContext);

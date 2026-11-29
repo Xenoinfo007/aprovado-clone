@@ -1,44 +1,113 @@
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog, shell, ipcMain } = require('electron');
 const path = require('path');
+const fs = require('fs');
+const http = require('http');
 const { fork } = require('child_process');
 const { autoUpdater } = require('electron-updater');
 
 let mainWindow;
 let backendProcess;
+let backendLogs = '';
+let updateCheckInterval = null;
 
-// Inicia o servidor Express em segundo plano usando o banco salvo na pasta do usuário
+function sendUpdateStatus(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('updater:status', payload);
+  }
+}
+
+function waitForBackend(retries = 30) {
+  return new Promise((resolve, reject) => {
+    const check = (attempt) => {
+      const req = http.get('http://127.0.0.1:3333/api/health', (res) => {
+        if (res.statusCode === 200) {
+          resolve();
+        } else if (attempt < retries) {
+          setTimeout(() => check(attempt + 1), 300);
+        } else {
+          reject(new Error(`Servidor respondeu com status ${res.statusCode}`));
+        }
+      });
+
+      req.on('error', () => {
+        if (attempt < retries) {
+          setTimeout(() => check(attempt + 1), 300);
+        } else {
+          reject(new Error(backendLogs || 'O servidor interno na porta 3333 não iniciou.'));
+        }
+      });
+    };
+
+    check(1);
+  });
+}
+
 function startBackend() {
   const isDev = !app.isPackaged;
-  const backendEntry = isDev
-    ? path.join(__dirname, '../backend/src/server.js')
-    : path.join(process.resourcesPath, 'backend/src/server.js');
+  const backendDir = isDev
+    ? path.join(__dirname, '../backend')
+    : path.join(process.resourcesPath, 'backend');
 
-  // Salva o SQLite na pasta segura do sistema (AppData no Windows / .config no Linux)
-  // Assim, novas atualizações do programa NUNCA apagam o histórico de estudos da pessoa
-  const userDbPath = path.join(app.getPath('userData'), 'aprovado.db');
+  const backendEntry = path.join(backendDir, 'src/server.js');
+  const userDataDir = app.getPath('userData');
+  const userDbPath = path.join(userDataDir, 'aprovado.db');
+
+  if (!fs.existsSync(userDbPath)) {
+    const templateDb = path.join(backendDir, 'prisma/dev.db');
+    if (fs.existsSync(templateDb)) {
+      fs.copyFileSync(templateDb, userDbPath);
+    }
+  }
 
   backendProcess = fork(backendEntry, [], {
+    cwd: backendDir,
     env: {
       ...process.env,
+      ELECTRON_RUN_AS_NODE: '1',
       PORT: '3333',
       DATABASE_URL: `file:${userDbPath}`,
     },
     silent: true,
   });
+
+  backendProcess.stdout?.on('data', (chunk) => {
+    backendLogs += chunk.toString();
+  });
+
+  backendProcess.stderr?.on('data', (chunk) => {
+    backendLogs += chunk.toString();
+    console.error('[Backend]', chunk.toString());
+  });
 }
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    minWidth: 960,
-    minHeight: 650,
+    width: 1320,
+    height: 850,
+    minWidth: 980,
+    minHeight: 660,
     title: 'Aprovado',
+    backgroundColor: '#f1f5f9',
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
     },
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith('http://localhost:5174') && !url.startsWith('file://')) {
+      event.preventDefault();
+    }
   });
 
   if (!app.isPackaged) {
@@ -48,49 +117,99 @@ function createWindow() {
   }
 }
 
-// Configura o sistema de atualização automática
 function setupAutoUpdater() {
   autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
 
-  autoUpdater.on('error', (err) => {
-    console.error('[autoUpdater] Erro ao verificar atualização:', err?.message || err);
+  autoUpdater.on('checking-for-update', () => {
+    sendUpdateStatus({ state: 'checking', message: 'Verificando atualizações...' });
   });
 
-  autoUpdater.on('update-available', () => {
-    console.log('Nova atualização encontrada. Baixando em segundo plano...');
+  autoUpdater.on('update-available', (info) => {
+    sendUpdateStatus({
+      state: 'available',
+      version: info.version,
+      message: `Nova versão ${info.version} encontrada! Baixando em segundo plano...`,
+    });
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    sendUpdateStatus({ state: 'idle', message: 'Você já está na versão mais recente.' });
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    sendUpdateStatus({
+      state: 'downloading',
+      percent: Math.round(progress.percent || 0),
+      message: `Baixando atualização (${Math.round(progress.percent || 0)}%)...`,
+    });
   });
 
   autoUpdater.on('update-downloaded', (info) => {
-    dialog
-      .showMessageBox(mainWindow, {
-        type: 'info',
-        title: 'Atualização pronta',
-        message: `A versão ${info.version} do Aprovado foi baixada.`,
-        detail: 'Deseja reiniciar o programa agora para aplicar a atualização?',
-        buttons: ['Reiniciar agora', 'Depois'],
-        defaultId: 0,
-      })
-      .then(({ response }) => {
-        if (response === 0) {
-          autoUpdater.quitAndInstall();
-        }
-      });
+    sendUpdateStatus({
+      state: 'downloaded',
+      version: info.version,
+      message: `Versão ${info.version} pronta para instalar!`,
+    });
+  });
+
+  autoUpdater.on('error', (err) => {
+    console.error('[autoUpdater]', err?.message || err);
+    sendUpdateStatus({
+      state: 'error',
+      message: 'Não foi possível verificar atualizações agora.',
+    });
   });
 
   if (app.isPackaged) {
-    autoUpdater.checkForUpdatesAndNotify().catch((err) => {
-      console.error('[autoUpdater] Falha ao checar atualizações:', err?.message || err);
-    });
+    // Verifica logo após abrir e depois a cada 2 horas
+    setTimeout(() => {
+      autoUpdater.checkForUpdates().catch(() => {});
+    }, 3000);
+
+    updateCheckInterval = setInterval(() => {
+      autoUpdater.checkForUpdates().catch(() => {});
+    }, 2 * 60 * 60 * 1000);
   }
 }
 
-app.whenReady().then(() => {
+// Handlers IPC para a interface
+ipcMain.handle('app:get-version', () => app.getVersion());
+
+ipcMain.handle('updater:check', async () => {
+  if (!app.isPackaged) {
+    sendUpdateStatus({ state: 'idle', message: 'Modo desenvolvimento (sem auto-update).' });
+    return { ok: false, reason: 'dev' };
+  }
+  try {
+    await autoUpdater.checkForUpdates();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err?.message };
+  }
+});
+
+ipcMain.handle('updater:install', () => {
+  if (backendProcess) backendProcess.kill();
+  autoUpdater.quitAndInstall(false, true);
+});
+
+app.whenReady().then(async () => {
   startBackend();
+  try {
+    await waitForBackend();
+  } catch (err) {
+    dialog.showErrorBox(
+      'Erro ao iniciar banco de dados local',
+      `Não foi possível conectar ao servidor interno:\n\n${err.message}`
+    );
+  }
   createWindow();
   setupAutoUpdater();
 });
 
 app.on('window-all-closed', () => {
+  if (updateCheckInterval) clearInterval(updateCheckInterval);
   if (backendProcess) backendProcess.kill();
   if (process.platform !== 'darwin') app.quit();
 });

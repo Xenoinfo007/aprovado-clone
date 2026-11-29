@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Plus,
   Pencil,
@@ -11,7 +11,6 @@ import {
   Clock,
   FileText,
 } from 'lucide-react';
-import { api } from '../services/api';
 import { useStudy } from '../context/StudyContext';
 import { formatDuration } from '../utils/formatters';
 
@@ -29,51 +28,29 @@ const COLOR_PALETTE = [
 ];
 
 export default function Subjects() {
-  const studyCtx = useStudy();
-  const { activities = [] } = studyCtx;
+  const {
+    subjects,
+    activities,
+    loading,
+    createSubject,
+    updateSubject,
+    deleteSubject,
+    addContent,
+    deleteContent,
+  } = useStudy();
 
-  const [subjects, setSubjects] = useState(studyCtx.subjects || []);
-  const [loading, setLoading] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
-
-  // Estado de criação de nova matéria
   const [showNewForm, setShowNewForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState(COLOR_PALETTE[0]);
+  const [saving, setSaving] = useState(false);
 
-  // Estado de edição de matéria
   const [editingId, setEditingId] = useState(null);
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState('#5252D4');
 
-  // Estado de novo conteúdo por matéria
   const [newContentTitle, setNewContentTitle] = useState('');
 
-  // Sincroniza o contexto global (para atualizar rodapé e modal automaticamente)
-  const syncGlobalContext = async () => {
-    if (typeof studyCtx.refreshData === 'function') await studyCtx.refreshData();
-    else if (typeof studyCtx.fetchData === 'function') await studyCtx.fetchData();
-    else if (typeof studyCtx.loadData === 'function') await studyCtx.loadData();
-    else if (typeof studyCtx.fetchSubjects === 'function') await studyCtx.fetchSubjects();
-  };
-
-  const fetchSubjects = async () => {
-    setLoading(true);
-    try {
-      const { data } = await api.get('/subjects');
-      setSubjects(data);
-    } catch (err) {
-      console.error('Erro ao buscar matérias:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchSubjects();
-  }, []);
-
-  // Soma o tempo estudado por matéria usando as atividades já carregadas
   const timeBySubject = useMemo(() => {
     const map = {};
     activities.forEach((act) => {
@@ -84,19 +61,18 @@ export default function Subjects() {
 
   const handleCreateSubject = async (e) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    if (!newName.trim() || saving) return;
+    setSaving(true);
     try {
-      const { data } = await api.post('/subjects', {
-        name: newName.trim(),
-        color: newColor,
-      });
-      setSubjects((prev) => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)));
+      const data = await createSubject(newName.trim(), newColor);
       setNewName('');
       setShowNewForm(false);
       setExpandedId(data.id);
-      await syncGlobalContext();
     } catch (err) {
-      console.error('Erro ao criar matéria:', err);
+      const msg = err.response?.data?.error || err.message || 'Falha de conexão com o banco local.';
+      alert(`Não foi possível criar a matéria: ${msg}`);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -109,15 +85,10 @@ export default function Subjects() {
   const handleSaveEdit = async (id) => {
     if (!editName.trim()) return;
     try {
-      const { data } = await api.put(`/subjects/${id}`, {
-        name: editName.trim(),
-        color: editColor,
-      });
-      setSubjects((prev) => prev.map((s) => (s.id === id ? data : s)));
+      await updateSubject(id, editName.trim(), editColor);
       setEditingId(null);
-      await syncGlobalContext();
     } catch (err) {
-      console.error('Erro ao editar matéria:', err);
+      alert(err.response?.data?.error || 'Erro ao editar matéria.');
     }
   };
 
@@ -127,12 +98,10 @@ export default function Subjects() {
     );
     if (!ok) return;
     try {
-      await api.delete(`/subjects/${sub.id}`);
-      setSubjects((prev) => prev.filter((s) => s.id !== sub.id));
+      await deleteSubject(sub.id);
       if (expandedId === sub.id) setExpandedId(null);
-      await syncGlobalContext();
     } catch (err) {
-      console.error('Erro ao excluir matéria:', err);
+      alert(err.response?.data?.error || 'Erro ao excluir matéria.');
     }
   };
 
@@ -140,40 +109,23 @@ export default function Subjects() {
     e.preventDefault();
     if (!newContentTitle.trim()) return;
     try {
-      const { data } = await api.post(`/subjects/${subjectId}/contents`, {
-        title: newContentTitle.trim(),
-      });
-      setSubjects((prev) =>
-        prev.map((s) =>
-          s.id === subjectId ? { ...s, contents: [...(s.contents || []), data] } : s
-        )
-      );
+      await addContent(subjectId, newContentTitle.trim());
       setNewContentTitle('');
-      await syncGlobalContext();
     } catch (err) {
-      console.error('Erro ao adicionar conteúdo:', err);
+      alert(err.response?.data?.error || 'Erro ao adicionar conteúdo.');
     }
   };
 
   const handleDeleteContent = async (subjectId, contentId) => {
     try {
-      await api.delete(`/subjects/contents/${contentId}`);
-      setSubjects((prev) =>
-        prev.map((s) =>
-          s.id === subjectId
-            ? { ...s, contents: (s.contents || []).filter((c) => c.id !== contentId) }
-            : s
-        )
-      );
-      await syncGlobalContext();
+      await deleteContent(subjectId, contentId);
     } catch (err) {
-      console.error('Erro ao excluir conteúdo:', err);
+      alert(err.response?.data?.error || 'Erro ao excluir conteúdo.');
     }
   };
 
   return (
     <div className="bg-white rounded border border-gray-200 shadow-sm p-6 space-y-6">
-      {/* Cabeçalho */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-4">
         <div>
           <h2 className="text-2xl font-light text-gray-700">Matérias e Conteúdos</h2>
@@ -191,7 +143,6 @@ export default function Subjects() {
         </button>
       </div>
 
-      {/* Formulário de Nova Matéria */}
       {showNewForm && (
         <form
           onSubmit={handleCreateSubject}
@@ -214,7 +165,7 @@ export default function Subjects() {
                   key={c}
                   type="button"
                   onClick={() => setNewColor(c)}
-                  className={`w-6 h-6 rounded-full transition-transform ${
+                  className={`w-6 h-6 rounded-full ${
                     newColor === c ? 'ring-2 ring-offset-2 ring-gray-700 scale-110' : ''
                   }`}
                   style={{ backgroundColor: c }}
@@ -234,16 +185,16 @@ export default function Subjects() {
             </button>
             <button
               type="submit"
-              className="bg-[#CC2947] hover:bg-[#B01F3B] text-white text-xs font-medium px-4 py-1.5 rounded-full flex items-center gap-1"
+              disabled={saving}
+              className="bg-[#CC2947] hover:bg-[#B01F3B] disabled:opacity-60 text-white text-xs font-medium px-4 py-1.5 rounded-full flex items-center gap-1"
             >
               <Check size={13} />
-              Salvar Matéria
+              {saving ? 'Salvando...' : 'Salvar Matéria'}
             </button>
           </div>
         </form>
       )}
 
-      {/* Lista de Matérias */}
       {loading && subjects.length === 0 ? (
         <p className="text-center text-xs text-gray-400 py-10">Carregando matérias...</p>
       ) : subjects.length === 0 ? (
@@ -265,9 +216,8 @@ export default function Subjects() {
             return (
               <div
                 key={sub.id}
-                className="border border-gray-200 rounded overflow-hidden transition-shadow hover:shadow-sm"
+                className="border border-gray-200 rounded overflow-hidden"
               >
-                {/* Linha principal da Matéria */}
                 <div
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-white border-l-4"
                   style={{ borderLeftColor: sub.color || '#5252D4' }}
@@ -360,7 +310,6 @@ export default function Subjects() {
                   )}
                 </div>
 
-                {/* Painel Expandido: Conteúdos da Matéria */}
                 {isExpanded && (
                   <div className="bg-gray-50/70 border-t border-gray-100 px-6 py-4 space-y-3">
                     <form

@@ -10,7 +10,6 @@ import {
   Check,
   X,
 } from 'lucide-react';
-import { api } from '../../services/api';
 import { useStudy } from '../../context/StudyContext';
 
 const STUDY_TYPES = [
@@ -46,26 +45,21 @@ function playBeep() {
     osc.start();
     osc.stop(ctx.currentTime + 0.45);
   } catch {
-    // Ignora caso o navegador bloqueie áudio automático
+    // Ignora caso áudio esteja bloqueado
   }
 }
 
 export default function StudyTimerBar() {
-  const studyCtx = useStudy();
-  const subjects = studyCtx.subjects || [];
+  const { subjects = [], createActivity, createSubject } = useStudy();
 
   const [subjectId, setSubjectId] = useState('');
   const [contentId, setContentId] = useState('');
-
-  // Modo: 'stopwatch' (progressivo) | 'pomodoro' (regressivo)
   const [mode, setMode] = useState('stopwatch');
   const [pomodoroMinutes, setPomodoroMinutes] = useState(25);
-
-  const [status, setStatus] = useState('idle'); // 'idle' | 'running' | 'paused'
+  const [status, setStatus] = useState('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [startedAt, setStartedAt] = useState(null);
 
-  // Modal de Finalizar & Salvar atividade
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [studyType, setStudyType] = useState('VIDEO');
   const [exercisesTotal, setExercisesTotal] = useState(0);
@@ -73,7 +67,6 @@ export default function StudyTimerBar() {
   const [notes, setNotes] = useState('');
   const [savingActivity, setSavingActivity] = useState(false);
 
-  // Modal rápido de Nova Matéria
   const [showNewSubject, setShowNewSubject] = useState(false);
   const [newSubName, setNewSubName] = useState('');
   const [newSubColor, setNewSubColor] = useState(QUICK_COLORS[0]);
@@ -86,14 +79,6 @@ export default function StudyTimerBar() {
   const displaySeconds =
     mode === 'pomodoro' ? Math.max(0, pomodoroTarget - elapsedSeconds) : elapsedSeconds;
 
-  const syncContext = async () => {
-    if (typeof studyCtx.refreshData === 'function') await studyCtx.refreshData();
-    else if (typeof studyCtx.fetchData === 'function') await studyCtx.fetchData();
-    else if (typeof studyCtx.loadData === 'function') await studyCtx.loadData();
-    else window.location.reload();
-  };
-
-  // Loop do relógio
   useEffect(() => {
     if (status === 'running') {
       intervalRef.current = setInterval(() => {
@@ -116,7 +101,6 @@ export default function StudyTimerBar() {
     return () => clearInterval(intervalRef.current);
   }, [status, mode, pomodoroTarget]);
 
-  // Atualiza título da aba do navegador enquanto estiver cronometrando
   useEffect(() => {
     if (status === 'running' || status === 'paused') {
       const subName = selectedSubject?.name || 'Estudando';
@@ -124,9 +108,6 @@ export default function StudyTimerBar() {
     } else {
       document.title = 'Aprovado';
     }
-    return () => {
-      document.title = 'Aprovado';
-    };
   }, [status, displaySeconds, selectedSubject]);
 
   const handleStart = () => {
@@ -158,27 +139,20 @@ export default function StudyTimerBar() {
 
   const handleSaveTimedActivity = async (e) => {
     e.preventDefault();
-    if (!subjectId) return;
+    if (!subjectId || savingActivity) return;
 
     setSavingActivity(true);
     try {
-      const payload = {
+      await createActivity({
         subjectId,
         contentId: contentId || null,
         startedAt: startedAt || new Date().toISOString(),
-        durationSeconds: Math.max(60, elapsedSeconds), // mínimo 1 min para exibir bem nos gráficos
+        durationSeconds: Math.max(60, elapsedSeconds),
         studyType,
         exercisesTotal: Number(exercisesTotal) || 0,
         exercisesCorrect: Math.min(Number(exercisesCorrect) || 0, Number(exercisesTotal) || 0),
         notes: notes.trim() || null,
-      };
-
-      if (typeof studyCtx.createActivity === 'function') {
-        await studyCtx.createActivity(payload);
-      } else {
-        await api.post('/activities', payload);
-        await syncContext();
-      }
+      });
 
       setShowSaveModal(false);
       setExercisesTotal(0);
@@ -197,17 +171,13 @@ export default function StudyTimerBar() {
     e.preventDefault();
     if (!newSubName.trim()) return;
     try {
-      const { data } = await api.post('/subjects', {
-        name: newSubName.trim(),
-        color: newSubColor,
-      });
-      await syncContext();
+      const data = await createSubject(newSubName.trim(), newSubColor);
       setSubjectId(data.id);
       setContentId('');
       setNewSubName('');
       setShowNewSubject(false);
     } catch (err) {
-      console.error('Erro ao criar matéria:', err);
+      alert(err.response?.data?.error || 'Erro ao criar matéria.');
     }
   };
 
@@ -215,13 +185,12 @@ export default function StudyTimerBar() {
     <>
       <footer className="fixed bottom-0 inset-x-0 bg-[#14171F] text-white border-t border-gray-800 z-40 px-4 py-2.5 shadow-lg">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          {/* Esquerda: Alternador Cronômetro / Pomodoro */}
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               disabled={status !== 'idle'}
               onClick={() => setMode('stopwatch')}
-              className={`px-2.5 py-1 rounded text-[11px] font-medium flex items-center gap-1 transition-colors disabled:opacity-50 ${
+              className={`px-2.5 py-1 rounded text-[11px] font-medium flex items-center gap-1 disabled:opacity-50 ${
                 mode === 'stopwatch'
                   ? 'bg-[#5252D4] text-white'
                   : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
@@ -235,7 +204,7 @@ export default function StudyTimerBar() {
               type="button"
               disabled={status !== 'idle'}
               onClick={() => setMode('pomodoro')}
-              className={`px-2.5 py-1 rounded text-[11px] font-medium flex items-center gap-1 transition-colors disabled:opacity-50 ${
+              className={`px-2.5 py-1 rounded text-[11px] font-medium flex items-center gap-1 disabled:opacity-50 ${
                 mode === 'pomodoro'
                   ? 'bg-[#5252D4] text-white'
                   : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
@@ -260,7 +229,6 @@ export default function StudyTimerBar() {
             )}
           </div>
 
-          {/* Centro: Seletores + Display ao Vivo + Controles */}
           <div className="flex flex-wrap items-center justify-center gap-2 flex-1">
             <select
               disabled={status !== 'idle'}
@@ -297,7 +265,7 @@ export default function StudyTimerBar() {
               <button
                 type="button"
                 onClick={handleStart}
-                className="bg-[#CC2947] hover:bg-[#B01F3B] text-white text-xs font-semibold px-5 py-1.5 rounded-full flex items-center gap-1.5 shadow-sm transition-colors"
+                className="bg-[#CC2947] hover:bg-[#B01F3B] text-white text-xs font-semibold px-5 py-1.5 rounded-full flex items-center gap-1.5 shadow-sm"
               >
                 <Play size={12} fill="currentColor" />
                 Iniciar
@@ -343,11 +311,10 @@ export default function StudyTimerBar() {
             )}
           </div>
 
-          {/* Direita: Botão Nova Matéria */}
           <button
             type="button"
             onClick={() => setShowNewSubject(true)}
-            className="border border-gray-700 hover:border-gray-500 text-gray-200 text-xs font-medium px-3.5 py-1.5 rounded-full flex items-center gap-1.5 transition-colors"
+            className="border border-gray-700 hover:border-gray-500 text-gray-200 text-xs font-medium px-3.5 py-1.5 rounded-full flex items-center gap-1.5"
           >
             <PlusSquare size={13} />
             Nova matéria
@@ -355,7 +322,6 @@ export default function StudyTimerBar() {
         </div>
       </footer>
 
-      {/* Modal: Finalizar e Salvar Sessão Cronometrada */}
       {showSaveModal && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden">
@@ -454,7 +420,6 @@ export default function StudyTimerBar() {
         </div>
       )}
 
-      {/* Modal Rápido: Nova Matéria */}
       {showNewSubject && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-lg shadow-xl w-full max-w-sm overflow-hidden">

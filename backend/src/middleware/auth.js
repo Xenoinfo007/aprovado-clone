@@ -1,21 +1,41 @@
-import jwt from 'jsonwebtoken';
+import { prisma } from '../server.js';
 
-export const JWT_SECRET = process.env.JWT_SECRET || 'aprovado-dev-secret-key-2026';
+const DEFAULT_EMAIL = 'estudante@aprovado.local';
+let cachedUserId = null;
 
-export function authMiddleware(req, res, next) {
-  const authHeader = req.headers.authorization;
+export async function ensureLocalUser() {
+  if (cachedUserId) return cachedUserId;
 
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Token de autenticação não fornecido' });
+  let user = await prisma.user.findUnique({
+    where: { email: DEFAULT_EMAIL },
+  });
+
+  if (!user) {
+    user = await prisma.user.findFirst();
   }
 
-  const token = authHeader.split(' ')[1];
+  if (!user) {
+    user = await prisma.user.create({
+      data: {
+        name: 'Estudante',
+        email: DEFAULT_EMAIL,
+        passwordHash: 'local-no-auth',
+        role: 'ADMIN',
+        emailVerified: true,
+      },
+    });
+  }
 
+  cachedUserId = user.id;
+  return cachedUserId;
+}
+
+export async function directAccessMiddleware(req, res, next) {
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    req.userId = decoded.userId;
+    req.userId = await ensureLocalUser();
     next();
-  } catch {
-    return res.status(401).json({ error: 'Token inválido ou expirado' });
+  } catch (error) {
+    console.error('Erro ao inicializar perfil local:', error);
+    res.status(500).json({ error: 'Erro interno ao acessar banco de dados local.' });
   }
 }

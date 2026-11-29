@@ -4,21 +4,40 @@ generator client {
 
 datasource db {
   provider = "sqlite"
-  url      = "file:./dev.db"
+  url      = env("DATABASE_URL")
 }
 
 model User {
-  id           String       @id @default(uuid())
-  name         String
-  email        String       @unique
-  passwordHash String
-  createdAt    DateTime     @default(now())
+  id                  String       @id @default(uuid())
+  name                String
+  email               String       @unique
+  passwordHash        String
+  role                String       @default("USER") // "USER" ou "ADMIN"
+  emailVerified       Boolean      @default(false)
+  verificationCode    String?      // Hash SHA-256 do código de 6 dígitos
+  verificationExpires DateTime?
+  isBlocked           Boolean      @default(false)
+  failedLoginAttempts Int          @default(0)
+  lockUntil           DateTime?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
 
-  subjects     Subject[]
-  activities   Activity[]
-  reviews      Review[]
-  studyCycles  StudyCycle[]
-  studyPlans   StudyPlan[]
+  subjects            Subject[]
+  activities          Activity[]
+  reviews             Review[]
+  studyCycles         StudyCycle[]
+  studyPlans          StudyPlan[]
+  auditLogs           AuditLog[]
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  ip        String?
+  details   String?
+  createdAt DateTime @default(now())
 }
 
 model Subject {

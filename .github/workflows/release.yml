@@ -20,25 +20,20 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install dependencies and generate Prisma client
+      - name: Install dependencies and generate Prisma Client
         shell: pwsh
-        env:
-          DATABASE_URL: "file:./dev.db"
         run: |
-          if (Test-Path "package-lock.json") { npm ci } else { npm install }
-          npm install --no-save electron electron-builder
-          if (Test-Path "backend/package-lock.json") { npm ci --prefix backend } else { npm install --prefix backend }
-          if (Test-Path "frontend/package-lock.json") { npm ci --prefix frontend } else { npm install --prefix frontend }
-          if (Test-Path "backend/prisma/schema.prisma") {
-            .\backend\node_modules\.bin\prisma generate --schema=backend/prisma/schema.prisma
-          }
+          npm install
+          npm install --prefix backend
+          npx --prefix backend prisma generate
+          npm install --prefix frontend
 
-      - name: Build frontend and Windows installer
+      - name: Build frontend and publish Windows installer
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npm run build:frontend
-          npx electron-builder --publish always
+          npx electron-builder --win --publish always
 
   release-linux:
     runs-on: ubuntu-latest
@@ -51,22 +46,16 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install dependencies and generate Prisma client
-        env:
-          DATABASE_URL: "file:./dev.db"
+      - name: Install dependencies and generate Prisma Client
         run: |
-          export PATH="$(npm prefix -g)/bin:$PATH"
-          if [ -f package-lock.json ]; then npm ci; else npm install; fi
-          npm install --no-save electron electron-builder
-          if [ -f backend/package-lock.json ]; then npm ci --prefix backend; else npm install --prefix backend; fi
-          if [ -f frontend/package-lock.json ]; then npm ci --prefix frontend; else npm install --prefix frontend; fi
-          if [ -f backend/prisma/schema.prisma ]; then
-            ./backend/node_modules/.bin/prisma generate --schema=backend/prisma/schema.prisma
-          fi
+          npm install
+          npm install --prefix backend
+          npx --prefix backend prisma generate
+          npm install --prefix frontend
 
-      - name: Build frontend and Linux AppImage
+      - name: Build frontend and publish Linux AppImage
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npm run build:frontend
-          npx electron-builder --publish always
+          npx electron-builder --linux --publish always

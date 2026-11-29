@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, LogOut, User } from 'lucide-react';
+import { DownloadCloud, RefreshCw, RotateCw, CheckCircle2 } from 'lucide-react';
 import { api } from '../../services/api';
-import { useAuth } from '../../context/AuthContext';
 import StudyTimerBar from './StudyTimerBar';
 
 const NAV_ITEMS = [
@@ -15,9 +14,9 @@ const NAV_ITEMS = [
 ];
 
 export default function AppShell({ activeTab, onChangeTab, children }) {
-  const { user, logout } = useAuth();
-  const [menuOpen, setMenuOpen] = useState(false);
   const [pendingReviews, setPendingReviews] = useState(0);
+  const [appVersion, setAppVersion] = useState('');
+  const [updateStatus, setUpdateStatus] = useState({ state: 'idle', percent: 0, message: '' });
 
   useEffect(() => {
     api
@@ -31,31 +30,84 @@ export default function AppShell({ activeTab, onChangeTab, children }) {
       .catch(() => {});
   }, [activeTab]);
 
+  useEffect(() => {
+    const updater = window.aprovadoUpdater;
+    if (!updater) return;
+
+    updater.getVersion().then((v) => setAppVersion(v)).catch(() => {});
+    const unsubscribe = updater.onStatus((payload) => {
+      setUpdateStatus(payload);
+    });
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, []);
+
+  const handleCheckUpdate = () => {
+    window.aprovadoUpdater?.checkForUpdates();
+  };
+
+  const handleInstallUpdate = () => {
+    window.aprovadoUpdater?.installNow();
+  };
+
   return (
-    <div className="min-h-screen bg-[#F3F4F6] flex flex-col">
-      <header className="bg-white border-b border-gray-200 sticky top-0 z-30">
-        <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between gap-4">
+    <div className="min-h-screen app-canvas flex flex-col">
+      {/* Banner de Atualização Automática */}
+      {(updateStatus.state === 'available' ||
+        updateStatus.state === 'downloading' ||
+        updateStatus.state === 'downloaded') && (
+        <div className="bg-[#5252D4] text-white text-xs px-4 py-2 flex flex-wrap items-center justify-center gap-3 shadow-sm">
+          <DownloadCloud size={15} className="shrink-0" />
+          <span className="font-medium">{updateStatus.message}</span>
+
+          {updateStatus.state === 'downloading' && (
+            <div className="w-32 bg-white/25 rounded-full h-1.5 overflow-hidden">
+              <div
+                className="bg-white h-full transition-all duration-200"
+                style={{ width: `${updateStatus.percent || 0}%` }}
+              />
+            </div>
+          )}
+
+          {updateStatus.state === 'downloaded' && (
+            <button
+              type="button"
+              onClick={handleInstallUpdate}
+              className="bg-white text-[#5252D4] hover:bg-indigo-50 font-bold px-3 py-1 rounded-full flex items-center gap-1 shadow-sm"
+            >
+              <RotateCw size={12} />
+              Reiniciar e Atualizar
+            </button>
+          )}
+        </div>
+      )}
+
+      <header className="app-topbar sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
           <button
             onClick={() => onChangeTab('inicio')}
-            className="flex items-center gap-2 shrink-0"
+            className="flex items-center gap-2.5 shrink-0 group"
           >
-            <div className="w-7 h-7 rounded bg-[#5252D4] text-white font-bold text-sm flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#5252D4] to-[#7C3AED] text-white font-extrabold text-sm flex items-center justify-center shadow-md shadow-indigo-500/25">
               A
             </div>
-            <span className="text-lg font-bold text-[#5252D4] tracking-tight">Aprovado</span>
+            <span className="text-lg font-extrabold bg-gradient-to-r from-[#4338CA] to-[#6D28D9] bg-clip-text text-transparent tracking-tight">
+              Aprovado
+            </span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-1">
+          <nav className="hidden md:flex items-center gap-1 bg-slate-100/80 p-1 rounded-full border border-slate-200/70">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   onClick={() => onChangeTab(item.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors flex items-center gap-1.5 ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 ${
                     active
-                      ? 'bg-black text-white'
-                      : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                      ? 'bg-slate-900 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
                   }`}
                 >
                   {item.label}
@@ -69,48 +121,28 @@ export default function AppShell({ activeTab, onChangeTab, children }) {
             })}
           </nav>
 
-          <div className="relative">
-            <button
-              onClick={() => setMenuOpen((o) => !o)}
-              className="flex items-center gap-2 border border-gray-200 hover:border-gray-300 bg-gray-50 rounded px-2.5 py-1.5 text-xs text-gray-700"
-            >
-              <span className="w-5 h-5 rounded bg-[#5252D4] text-white flex items-center justify-center">
-                <User size={12} />
-              </span>
-              <span className="max-w-[150px] truncate hidden sm:inline">
-                {user?.email || 'estudante@aprovado.com'}
-              </span>
-              <ChevronDown size={13} className="text-gray-400" />
-            </button>
-
-            {menuOpen && (
-              <div className="absolute right-0 mt-1.5 w-52 bg-white border border-gray-200 rounded shadow-lg py-1 z-50">
-                <div className="px-3 py-2 border-b border-gray-100">
-                  <p className="text-xs font-semibold text-gray-800 truncate">{user?.name}</p>
-                  <p className="text-[11px] text-gray-400 truncate">{user?.email}</p>
-                </div>
-                <button
-                  onClick={() => {
-                    setMenuOpen(false);
-                    logout();
-                  }}
-                  className="w-full px-3 py-2 text-left text-xs text-[#CC2947] hover:bg-red-50 flex items-center gap-2"
-                >
-                  <LogOut size={13} />
-                  Sair da conta
-                </button>
-              </div>
+          <button
+            type="button"
+            onClick={handleCheckUpdate}
+            title={updateStatus.message || 'Verificar se há nova atualização'}
+            className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/70 px-3 py-1.5 rounded-full"
+          >
+            {updateStatus.state === 'checking' ? (
+              <RefreshCw size={12} className="animate-spin text-[#5252D4]" />
+            ) : (
+              <CheckCircle2 size={12} className="text-emerald-600" />
             )}
-          </div>
+            <span>{appVersion ? `v${appVersion}` : 'Local'}</span>
+          </button>
         </div>
 
-        <div className="md:hidden flex items-center gap-1 overflow-x-auto px-4 pb-2">
+        <div className="md:hidden flex items-center gap-1 overflow-x-auto px-4 pb-2.5">
           {NAV_ITEMS.map((item) => (
             <button
               key={item.id}
               onClick={() => onChangeTab(item.id)}
-              className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap flex items-center gap-1 ${
-                activeTab === item.id ? 'bg-black text-white' : 'text-gray-600 bg-gray-100'
+              className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap flex items-center gap-1 ${
+                activeTab === item.id ? 'bg-slate-900 text-white' : 'text-slate-600 bg-slate-100'
               }`}
             >
               {item.label}
@@ -124,7 +156,7 @@ export default function AppShell({ activeTab, onChangeTab, children }) {
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 pb-24">{children}</main>
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 pb-28">{children}</main>
 
       <StudyTimerBar />
     </div>

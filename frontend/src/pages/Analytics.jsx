@@ -20,7 +20,6 @@ import {
   Printer,
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
-import { useAuth } from '../context/AuthContext';
 import { formatDuration } from '../utils/formatters';
 import { exportActivitiesToCSV, printStudyReport } from '../utils/exportReport';
 
@@ -50,7 +49,6 @@ const TYPE_COLORS = {
 
 export default function Analytics() {
   const { activities, openActivityModal } = useStudy();
-  const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('linha');
   const [period, setPeriod] = useState('semana');
 
@@ -190,7 +188,6 @@ export default function Analytics() {
           })}
         </div>
 
-        {/* Botões de Exportação */}
         <div className="flex items-center gap-2 pb-2">
           <button
             type="button"
@@ -212,7 +209,7 @@ export default function Analytics() {
                 totalSeconds,
                 performance,
                 periodLabel: currentPeriodLabel,
-                userName: user?.name,
+                userName: 'Estudante',
               })
             }
             className="bg-[#5252D4] hover:bg-[#4343B8] disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-full flex items-center gap-1.5 shadow-sm"

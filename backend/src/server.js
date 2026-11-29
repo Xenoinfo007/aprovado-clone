@@ -1,10 +1,10 @@
 import express from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import dotenv from 'dotenv';
 import { PrismaClient } from '@prisma/client';
 
-import { authMiddleware } from './middleware/auth.js';
-import authRouter from './routes/auth.js';
+import { directAccessMiddleware, ensureLocalUser } from './middleware/auth.js';
 import subjectsRouter from './routes/subjects.js';
 import activitiesRouter from './routes/activities.js';
 import reviewsRouter from './routes/reviews.js';
@@ -16,20 +16,162 @@ dotenv.config();
 const app = express();
 export const prisma = new PrismaClient();
 
+app.use(helmet());
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 
-// Rotas públicas de autenticação
-app.use('/api/auth', authRouter);
+async function initDatabaseSchema() {
+  // No SQLite, alguns PRAGMAs retornam linhas; $queryRawUnsafe funciona para todos sem erro P2010
+  const pragmas = [
+    'PRAGMA journal_mode = WAL;',
+    'PRAGMA synchronous = NORMAL;',
+    'PRAGMA temp_store = MEMORY;',
+    'PRAGMA cache_size = -16000;',
+    'PRAGMA busy_timeout = 5000;',
+  ];
 
-// Rotas protegidas por JWT
-app.use('/api/subjects', authMiddleware, subjectsRouter);
-app.use('/api/activities', authMiddleware, activitiesRouter);
-app.use('/api/reviews', authMiddleware, reviewsRouter);
-app.use('/api/study-plan', authMiddleware, studyPlanRouter);
-app.use('/api/study-cycle', authMiddleware, studyCycleRouter);
+  for (const pragma of pragmas) {
+    try {
+      await prisma.$queryRawUnsafe(pragma);
+    } catch (err) {
+      console.warn(`[SQLite] Aviso ao aplicar ${pragma}:`, err?.message || err);
+    }
+  }
+
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS "User" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "name" TEXT NOT NULL,
+      "email" TEXT NOT NULL,
+      "passwordHash" TEXT NOT NULL,
+      "role" TEXT NOT NULL DEFAULT 'USER',
+      "emailVerified" BOOLEAN NOT NULL DEFAULT false,
+      "verificationCode" TEXT,
+      "verificationExpires" DATETIME,
+      "isBlocked" BOOLEAN NOT NULL DEFAULT false,
+      "failedLoginAttempts" INTEGER NOT NULL DEFAULT 0,
+      "lockUntil" DATETIME,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "User_email_key" ON "User"("email");`,
+    `CREATE TABLE IF NOT EXISTS "Subject" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "userId" TEXT NOT NULL,
+      "name" TEXT NOT NULL,
+      "color" TEXT NOT NULL DEFAULT '#3B82F6',
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "Subject_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );`,
+    `CREATE TABLE IF NOT EXISTS "Content" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "subjectId" TEXT NOT NULL,
+      "title" TEXT NOT NULL,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "Content_subjectId_fkey" FOREIGN KEY ("subjectId") REFERENCES "Subject" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );`,
+    `CREATE TABLE IF NOT EXISTS "Activity" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "userId" TEXT NOT NULL,
+      "subjectId" TEXT NOT NULL,
+      "contentId" TEXT,
+      "startedAt" DATETIME NOT NULL,
+      "durationSeconds" INTEGER NOT NULL,
+      "exercisesTotal" INTEGER NOT NULL DEFAULT 0,
+      "exercisesCorrect" INTEGER NOT NULL DEFAULT 0,
+      "studyType" TEXT NOT NULL DEFAULT 'VIDEO',
+      "notes" TEXT,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "Activity_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      CONSTRAINT "Activity_subjectId_fkey" FOREIGN KEY ("subjectId") REFERENCES "Subject" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      CONSTRAINT "Activity_contentId_fkey" FOREIGN KEY ("contentId") REFERENCES "Content" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+    );`,
+    `CREATE TABLE IF NOT EXISTS "Review" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "userId" TEXT NOT NULL,
+      "subjectId" TEXT NOT NULL,
+      "contentId" TEXT,
+      "scheduledFor" DATETIME NOT NULL,
+      "intervalDays" INTEGER NOT NULL,
+      "reviewNumber" INTEGER NOT NULL DEFAULT 1,
+      "status" TEXT NOT NULL DEFAULT 'PENDENTE',
+      "completedAt" DATETIME,
+      CONSTRAINT "Review_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      CONSTRAINT "Review_subjectId_fkey" FOREIGN KEY ("subjectId") REFERENCES "Subject" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      CONSTRAINT "Review_contentId_fkey" FOREIGN KEY ("contentId") REFERENCES "Content" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+    );`,
+    `CREATE TABLE IF NOT EXISTS "StudyCycle" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "userId" TEXT NOT NULL,
+      "title" TEXT NOT NULL DEFAULT 'Ciclo Principal',
+      "completedCount" INTEGER NOT NULL DEFAULT 0,
+      "active" BOOLEAN NOT NULL DEFAULT true,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT "StudyCycle_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );`,
+    `CREATE TABLE IF NOT EXISTS "StudyCycleItem" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "cycleId" TEXT NOT NULL,
+      "subjectId" TEXT NOT NULL,
+      "orderIndex" INTEGER NOT NULL,
+      "targetSeconds" INTEGER NOT NULL,
+      "studiedSeconds" INTEGER NOT NULL DEFAULT 0,
+      CONSTRAINT "StudyCycleItem_cycleId_fkey" FOREIGN KEY ("cycleId") REFERENCES "StudyCycle" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      CONSTRAINT "StudyCycleItem_subjectId_fkey" FOREIGN KEY ("subjectId") REFERENCES "Subject" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );`,
+    `CREATE TABLE IF NOT EXISTS "StudyPlan" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "userId" TEXT NOT NULL,
+      "weekStart" DATETIME NOT NULL,
+      "weekEnd" DATETIME NOT NULL,
+      CONSTRAINT "StudyPlan_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );`,
+    `CREATE TABLE IF NOT EXISTS "StudyPlanItem" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "planId" TEXT NOT NULL,
+      "subjectId" TEXT NOT NULL,
+      "targetSeconds" INTEGER NOT NULL,
+      CONSTRAINT "StudyPlanItem_planId_fkey" FOREIGN KEY ("planId") REFERENCES "StudyPlan" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      CONSTRAINT "StudyPlanItem_subjectId_fkey" FOREIGN KEY ("subjectId") REFERENCES "Subject" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );`,
+    `CREATE INDEX IF NOT EXISTS "idx_subject_user" ON "Subject"("userId");`,
+    `CREATE INDEX IF NOT EXISTS "idx_content_subject" ON "Content"("subjectId");`,
+    `CREATE INDEX IF NOT EXISTS "idx_activity_user_date" ON "Activity"("userId", "startedAt" DESC);`,
+    `CREATE INDEX IF NOT EXISTS "idx_review_user_status" ON "Review"("userId", "status");`
+  ];
+
+  for (const sql of statements) {
+    await prisma.$executeRawUnsafe(sql);
+  }
+}
+
+app.get('/api/health', (_, res) => res.json({ status: 'ok' }));
+
+app.get('/api/profile', directAccessMiddleware, async (req, res) => {
+  const user = await prisma.user.findUnique({
+    where: { id: req.userId },
+    select: { id: true, name: true, email: true, createdAt: true },
+  });
+  res.json(user);
+});
+
+app.use('/api/subjects', directAccessMiddleware, subjectsRouter);
+app.use('/api/activities', directAccessMiddleware, activitiesRouter);
+app.use('/api/reviews', directAccessMiddleware, reviewsRouter);
+app.use('/api/study-plan', directAccessMiddleware, studyPlanRouter);
+app.use('/api/study-cycle', directAccessMiddleware, studyCycleRouter);
 
 const PORT = process.env.PORT || 3333;
-app.listen(PORT, () => {
-  console.log(`🚀 API Aprovado rodando em http://localhost:${PORT}`);
-});
+
+initDatabaseSchema()
+  .then(() => ensureLocalUser())
+  .then(() => {
+    app.listen(PORT, '127.0.0.1', () => {
+      console.log(`🚀 Aprovado Backend otimizado ativo em http://127.0.0.1:${PORT}`);
+    });
+  })
+  .catch((err) => {
+    console.error('Falha crítica ao iniciar banco local:', err);
+    process.exit(1);
+  });
