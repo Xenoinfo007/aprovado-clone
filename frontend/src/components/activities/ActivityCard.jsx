@@ -28,13 +28,12 @@ export default function ActivityCard({ activity, onEdit, onDelete }) {
   return (
     <div
       onClick={() => onEdit?.(activity)}
-      className="group p-2.5 rounded transition-colors cursor-pointer hover:bg-[#E2F4C5]/70 border-b border-gray-100 last:border-b-0"
+      className="activity-card-anim group p-2.5 rounded-lg cursor-pointer hover:bg-[#E2F4C5]/75 border-b border-gray-100 last:border-b-0"
     >
       <div className="flex items-start justify-between gap-2">
-        {/* Esquerda: Bolinha colorida + Matéria */}
         <div className="flex items-center gap-2 min-w-0">
           <span
-            className="w-3 h-3 rounded-full shrink-0"
+            className="w-3 h-3 rounded-full shrink-0 transition-transform duration-200 group-hover:scale-125"
             style={{ backgroundColor: activity.subject?.color || '#5252D4' }}
           />
           <h4 className="text-[13px] font-bold text-gray-800 truncate">
@@ -42,7 +41,6 @@ export default function ActivityCard({ activity, onEdit, onDelete }) {
           </h4>
         </div>
 
-        {/* Direita: Horário, Duração, Tipo de Estudo e Lixeira */}
         <div className="flex items-center gap-2.5 text-[11px] text-gray-500 shrink-0">
           <span className="flex items-center gap-1" title="Horário de início">
             <Clock size={12} className="text-gray-400" />
@@ -67,7 +65,7 @@ export default function ActivityCard({ activity, onEdit, onDelete }) {
                   onDelete(activity.id);
                 }
               }}
-              className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#CC2947] transition-opacity p-0.5"
+              className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#CC2947] p-0.5"
               title="Excluir atividade"
             >
               <Trash2 size={13} />
@@ -76,7 +74,6 @@ export default function ActivityCard({ activity, onEdit, onDelete }) {
         </div>
       </div>
 
-      {/* Conteúdo + Anotações em itálico */}
       {activity.content?.title && (
         <p className="text-[11px] text-gray-600 font-medium mt-0.5 pl-5">
           {activity.content.title}

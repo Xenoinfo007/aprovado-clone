@@ -37,7 +37,9 @@ export default function App() {
   return (
     <StudyProvider>
       <AppShell activeTab={activeTab} onChangeTab={setActiveTab}>
-        {renderPage()}
+        <div key={activeTab} className="page-transition">
+          {renderPage()}
+        </div>
       </AppShell>
       <ActivityModal />
     </StudyProvider>

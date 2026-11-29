@@ -218,7 +218,7 @@ export default function StudyTimerBar() {
               <select
                 value={pomodoroMinutes}
                 onChange={(e) => setPomodoroMinutes(Number(e.target.value))}
-                className="bg-gray-800 border border-gray-700 text-gray-200 text-[11px] rounded px-1.5 py-1"
+                className="slide-down-in bg-gray-800 border border-gray-700 text-gray-200 text-[11px] rounded px-1.5 py-1"
               >
                 <option value={25}>25m</option>
                 <option value={30}>30m</option>
@@ -237,7 +237,7 @@ export default function StudyTimerBar() {
                 setSubjectId(e.target.value);
                 setContentId('');
               }}
-              className="bg-white text-gray-800 text-xs rounded px-3 py-1.5 min-w-[175px] disabled:opacity-75"
+              className="bg-white text-gray-800 text-xs rounded-lg px-3 py-1.5 min-w-[175px] disabled:opacity-75"
             >
               <option value="">Escolha uma matéria</option>
               {subjects.map((s) => (
@@ -251,7 +251,7 @@ export default function StudyTimerBar() {
               disabled={status !== 'idle' || availableContents.length === 0}
               value={contentId}
               onChange={(e) => setContentId(e.target.value)}
-              className="bg-white text-gray-800 text-xs rounded px-3 py-1.5 min-w-[165px] disabled:bg-gray-500 disabled:text-gray-200"
+              className="bg-white text-gray-800 text-xs rounded-lg px-3 py-1.5 min-w-[165px] disabled:bg-gray-500 disabled:text-gray-200"
             >
               <option value="">Escolha um conteúdo</option>
               {availableContents.map((c) => (
@@ -271,7 +271,12 @@ export default function StudyTimerBar() {
                 Iniciar
               </button>
             ) : (
-              <div className="flex items-center gap-2 bg-gray-900 border border-gray-700 rounded-full px-3 py-1">
+              <div className="badge-pop flex items-center gap-2 bg-gray-900 border border-gray-700 rounded-full px-3.5 py-1">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    status === 'running' ? 'bg-emerald-400 live-dot' : 'bg-amber-400'
+                  }`}
+                />
                 <span
                   className={`font-mono text-sm font-bold tracking-wider ${
                     status === 'running' ? 'text-emerald-400' : 'text-amber-400'
@@ -323,8 +328,8 @@ export default function StudyTimerBar() {
       </footer>
 
       {showSaveModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden">
+        <div className="modal-backdrop fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="modal-panel bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
               <div>
                 <h3 className="text-lg font-medium text-gray-800">Salvar Sessão de Estudo</h3>
@@ -335,7 +340,7 @@ export default function StudyTimerBar() {
               </div>
               <button
                 onClick={() => setShowSaveModal(false)}
-                className="text-gray-400 hover:text-gray-600"
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
               >
                 <X size={18} />
               </button>
@@ -349,7 +354,7 @@ export default function StudyTimerBar() {
                 <select
                   value={studyType}
                   onChange={(e) => setStudyType(e.target.value)}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-xs bg-white"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
                 >
                   {STUDY_TYPES.map((t) => (
                     <option key={t.value} value={t.value}>
@@ -369,7 +374,7 @@ export default function StudyTimerBar() {
                     min="0"
                     value={exercisesTotal}
                     onChange={(e) => setExercisesTotal(e.target.value)}
-                    className="w-full border border-gray-300 rounded px-3 py-2 text-xs"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
                   />
                 </div>
                 <div>
@@ -380,7 +385,7 @@ export default function StudyTimerBar() {
                     max={exercisesTotal}
                     value={exercisesCorrect}
                     onChange={(e) => setExercisesCorrect(e.target.value)}
-                    className="w-full border border-gray-300 rounded px-3 py-2 text-xs"
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
                   />
                 </div>
               </div>
@@ -394,7 +399,7 @@ export default function StudyTimerBar() {
                   placeholder="Resumo do que foi estudado nesta sessão..."
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-xs"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
                 />
               </div>
 
@@ -421,13 +426,13 @@ export default function StudyTimerBar() {
       )}
 
       {showNewSubject && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-lg shadow-xl w-full max-w-sm overflow-hidden">
+        <div className="modal-backdrop fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <div className="modal-panel bg-white rounded-xl shadow-xl w-full max-w-sm overflow-hidden">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-200">
               <h3 className="text-base font-medium text-gray-800">Nova Matéria</h3>
               <button
                 onClick={() => setShowNewSubject(false)}
-                className="text-gray-400 hover:text-gray-600"
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
               >
                 <X size={16} />
               </button>
@@ -442,7 +447,7 @@ export default function StudyTimerBar() {
                   placeholder="Ex.: Raciocínio Lógico"
                   value={newSubName}
                   onChange={(e) => setNewSubName(e.target.value)}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-xs"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
                 />
               </div>
               <div>
@@ -453,8 +458,8 @@ export default function StudyTimerBar() {
                       key={c}
                       type="button"
                       onClick={() => setNewSubColor(c)}
-                      className={`w-6 h-6 rounded-full ${
-                        newSubColor === c ? 'ring-2 ring-offset-2 ring-gray-700' : ''
+                      className={`color-swatch w-6 h-6 rounded-full ${
+                        newSubColor === c ? 'ring-2 ring-offset-2 ring-gray-700 scale-110' : ''
                       }`}
                       style={{ backgroundColor: c }}
                     />

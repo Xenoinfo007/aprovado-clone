@@ -3,7 +3,6 @@ import {
   Plus,
   Pencil,
   Trash2,
-  ChevronDown,
   ChevronRight,
   Check,
   X,
@@ -138,7 +137,7 @@ export default function Subjects() {
           onClick={() => setShowNewForm((v) => !v)}
           className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-medium px-4 py-2 rounded-full flex items-center gap-1.5 shadow-sm"
         >
-          <Plus size={14} />
+          <Plus size={14} className={`transition-transform duration-200 ${showNewForm ? 'rotate-45' : ''}`} />
           Nova Matéria
         </button>
       </div>
@@ -146,7 +145,7 @@ export default function Subjects() {
       {showNewForm && (
         <form
           onSubmit={handleCreateSubject}
-          className="bg-gray-50 border border-gray-200 rounded p-4 space-y-3"
+          className="slide-down-in bg-gray-50 border border-gray-200 rounded-xl p-4 space-y-3"
         >
           <div className="flex flex-wrap items-center gap-3">
             <input
@@ -156,7 +155,7 @@ export default function Subjects() {
               placeholder="Nome da matéria (ex.: Matemática, Direito Penal...)"
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="flex-1 min-w-[220px] border border-gray-300 rounded px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#5252D4]"
+              className="flex-1 min-w-[220px] border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
             />
 
             <div className="flex items-center gap-1.5">
@@ -165,7 +164,7 @@ export default function Subjects() {
                   key={c}
                   type="button"
                   onClick={() => setNewColor(c)}
-                  className={`w-6 h-6 rounded-full ${
+                  className={`color-swatch w-6 h-6 rounded-full ${
                     newColor === c ? 'ring-2 ring-offset-2 ring-gray-700 scale-110' : ''
                   }`}
                   style={{ backgroundColor: c }}
@@ -216,19 +215,19 @@ export default function Subjects() {
             return (
               <div
                 key={sub.id}
-                className="border border-gray-200 rounded overflow-hidden"
+                className="subject-card-anim border border-gray-200 rounded-lg overflow-hidden"
               >
                 <div
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-white border-l-4"
                   style={{ borderLeftColor: sub.color || '#5252D4' }}
                 >
                   {isEditing ? (
-                    <div className="flex flex-wrap items-center gap-3 flex-1">
+                    <div className="slide-down-in flex flex-wrap items-center gap-3 flex-1">
                       <input
                         type="text"
                         value={editName}
                         onChange={(e) => setEditName(e.target.value)}
-                        className="border border-gray-300 rounded px-2.5 py-1 text-xs flex-1 min-w-[180px]"
+                        className="border border-gray-300 rounded-lg px-2.5 py-1 text-xs flex-1 min-w-[180px]"
                       />
                       <div className="flex items-center gap-1">
                         {COLOR_PALETTE.map((c) => (
@@ -236,8 +235,8 @@ export default function Subjects() {
                             key={c}
                             type="button"
                             onClick={() => setEditColor(c)}
-                            className={`w-5 h-5 rounded-full ${
-                              editColor === c ? 'ring-2 ring-offset-1 ring-gray-700' : ''
+                            className={`color-swatch w-5 h-5 rounded-full ${
+                              editColor === c ? 'ring-2 ring-offset-1 ring-gray-700 scale-110' : ''
                             }`}
                             style={{ backgroundColor: c }}
                           />
@@ -269,9 +268,12 @@ export default function Subjects() {
                         }}
                         className="flex items-center gap-2.5 text-left flex-1 min-w-[200px]"
                       >
-                        <span className="text-gray-400">
-                          {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                        </span>
+                        <ChevronRight
+                          size={16}
+                          className={`text-gray-400 transition-transform duration-200 ${
+                            isExpanded ? 'rotate-90 text-[#5252D4]' : ''
+                          }`}
+                        />
                         <span
                           className="w-3 h-3 rounded-full shrink-0"
                           style={{ backgroundColor: sub.color || '#5252D4' }}
@@ -311,7 +313,7 @@ export default function Subjects() {
                 </div>
 
                 {isExpanded && (
-                  <div className="bg-gray-50/70 border-t border-gray-100 px-6 py-4 space-y-3">
+                  <div className="slide-down-in bg-gray-50/70 border-t border-gray-100 px-6 py-4 space-y-3">
                     <form
                       onSubmit={(e) => handleAddContent(e, sub.id)}
                       className="flex flex-wrap items-center gap-2"
@@ -321,7 +323,7 @@ export default function Subjects() {
                         placeholder={`Adicionar conteúdo em ${sub.name}...`}
                         value={newContentTitle}
                         onChange={(e) => setNewContentTitle(e.target.value)}
-                        className="flex-1 min-w-[200px] border border-gray-300 rounded px-3 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-[#5252D4]"
+                        className="flex-1 min-w-[200px] border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white"
                       />
                       <button
                         type="submit"
@@ -337,11 +339,11 @@ export default function Subjects() {
                         Nenhum conteúdo cadastrado nesta matéria ainda.
                       </p>
                     ) : (
-                      <ul className="divide-y divide-gray-200/70 bg-white border border-gray-200 rounded">
+                      <ul className="divide-y divide-gray-200/70 bg-white border border-gray-200 rounded-lg overflow-hidden">
                         {sub.contents.map((content) => (
                           <li
                             key={content.id}
-                            className="flex items-center justify-between px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"
+                            className="activity-card-anim flex items-center justify-between px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"
                           >
                             <span>{content.title}</span>
                             <button

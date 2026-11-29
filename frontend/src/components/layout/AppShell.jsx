@@ -53,18 +53,17 @@ export default function AppShell({ activeTab, onChangeTab, children }) {
 
   return (
     <div className="min-h-screen app-canvas flex flex-col">
-      {/* Banner de Atualização Automática */}
       {(updateStatus.state === 'available' ||
         updateStatus.state === 'downloading' ||
         updateStatus.state === 'downloaded') && (
-        <div className="bg-[#5252D4] text-white text-xs px-4 py-2 flex flex-wrap items-center justify-center gap-3 shadow-sm">
+        <div className="slide-down-in bg-[#5252D4] text-white text-xs px-4 py-2 flex flex-wrap items-center justify-center gap-3 shadow-sm">
           <DownloadCloud size={15} className="shrink-0" />
           <span className="font-medium">{updateStatus.message}</span>
 
           {updateStatus.state === 'downloading' && (
             <div className="w-32 bg-white/25 rounded-full h-1.5 overflow-hidden">
               <div
-                className="bg-white h-full transition-all duration-200"
+                className="bg-white h-full progress-bar-fill"
                 style={{ width: `${updateStatus.percent || 0}%` }}
               />
             </div>
@@ -89,7 +88,7 @@ export default function AppShell({ activeTab, onChangeTab, children }) {
             onClick={() => onChangeTab('inicio')}
             className="flex items-center gap-2.5 shrink-0 group"
           >
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#5252D4] to-[#7C3AED] text-white font-extrabold text-sm flex items-center justify-center shadow-md shadow-indigo-500/25">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#5252D4] to-[#7C3AED] text-white font-extrabold text-sm flex items-center justify-center shadow-md shadow-indigo-500/25 transition-transform duration-200 group-hover:scale-105 group-hover:-rotate-3">
               A
             </div>
             <span className="text-lg font-extrabold bg-gradient-to-r from-[#4338CA] to-[#6D28D9] bg-clip-text text-transparent tracking-tight">
@@ -106,13 +105,13 @@ export default function AppShell({ activeTab, onChangeTab, children }) {
                   onClick={() => onChangeTab(item.id)}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 ${
                     active
-                      ? 'bg-slate-900 text-white shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                      ? 'bg-slate-900 text-white shadow-sm scale-[1.02]'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
                   }`}
                 >
                   {item.label}
                   {item.id === 'revisoes' && pendingReviews > 0 && (
-                    <span className="bg-[#CC2947] text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full leading-tight">
+                    <span className="badge-pop bg-[#CC2947] text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full leading-tight">
                       {pendingReviews}
                     </span>
                   )}
@@ -147,7 +146,7 @@ export default function AppShell({ activeTab, onChangeTab, children }) {
             >
               {item.label}
               {item.id === 'revisoes' && pendingReviews > 0 && (
-                <span className="bg-[#CC2947] text-white text-[10px] font-bold px-1.5 rounded-full">
+                <span className="badge-pop bg-[#CC2947] text-white text-[10px] font-bold px-1.5 rounded-full">
                   {pendingReviews}
                 </span>
               )}

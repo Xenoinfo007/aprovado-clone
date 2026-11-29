@@ -14,17 +14,198 @@
   box-shadow: 0 2px 10px -6px rgba(15, 23, 42, 0.1);
 }
 
+/* =========================================================
+   KEYFRAMES LEVES (somente transform e opacity -> 60fps)
+   ========================================================= */
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes modalBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalPanelIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes slideDownIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cardStaggerIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes livePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.35);
+  }
+}
+
+@keyframes badgePop {
+  0% {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* =========================================================
+   CLASSES DE ANIMAÇÃO
+   ========================================================= */
+.page-transition {
+  animation: pageEnter 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.modal-backdrop {
+  animation: modalBackdropIn 0.18s ease-out both;
+}
+
+.modal-panel {
+  animation: modalPanelIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.slide-down-in {
+  animation: slideDownIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.live-dot {
+  animation: livePulse 1.4s ease-in-out infinite;
+}
+
+.badge-pop {
+  animation: badgePop 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Entrada escalonada suave nas seções do Dashboard */
+.page-transition section.bg-white {
+  animation: cardStaggerIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.page-transition > div > div:nth-child(2) section.bg-white {
+  animation-delay: 45ms;
+}
+
+.page-transition > div > div:nth-child(3) section.bg-white {
+  animation-delay: 90ms;
+}
+
+/* =========================================================
+   POLIMENTO DE CARDS, BOTÕES E INTERAÇÕES
+   ========================================================= */
 main section.bg-white,
 main > div.bg-white {
   border-radius: 14px !important;
   border-color: #e2e8f0 !important;
   box-shadow: 0 4px 16px -10px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
 }
 
+main section.bg-white:hover {
+  transform: translate3d(0, -2px, 0);
+  border-color: #cbd5e1 !important;
+}
+
+button {
+  transition: transform 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease,
+    opacity 0.16s ease;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* Cards de atividade com micro-deslocamento lateral */
+.activity-card-anim {
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.16s ease;
+}
+
+.activity-card-anim:hover {
+  transform: translate3d(3px, 0, 0);
+}
+
+/* Cards de matérias com elevação sutil */
+.subject-card-anim {
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease;
+}
+
+.subject-card-anim:hover {
+  transform: translate3d(0, -1px, 0);
+  border-color: #cbd5e1;
+}
+
+/* Bolinhas de cor interativas */
+.color-swatch {
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.color-swatch:hover {
+  transform: scale(1.18);
+}
+
+/* Barra do cronômetro inferior */
 footer.fixed {
   background-color: #14171f !important;
   border-top: 1px solid rgba(99, 102, 241, 0.25) !important;
   box-shadow: 0 -6px 20px -10px rgba(0, 0, 0, 0.4) !important;
+}
+
+/* Inputs e selects */
+input,
+select,
+textarea {
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 input:focus,
@@ -35,6 +216,12 @@ textarea:focus {
   outline: none;
 }
 
+/* Barras de progresso suaves (Ciclo e Planejamento) */
+.progress-bar-fill {
+  transition: width 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Scrollbar discreta */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -47,4 +234,17 @@ textarea:focus {
 ::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0.45);
   border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.65);
+}
+
+/* Respeita preferência do sistema operacional para movimento reduzido */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
