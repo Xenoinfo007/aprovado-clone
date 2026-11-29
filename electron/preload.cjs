@@ -10,3 +10,7 @@ contextBridge.exposeInMainWorld('aprovadoUpdater', {
     return () => ipcRenderer.removeListener('updater:status', listener);
   },
 });
+
+contextBridge.exposeInMainWorld('aprovadoNotify', {
+  send: (title, body) => ipcRenderer.invoke('app:notify', { title, body }),
+});

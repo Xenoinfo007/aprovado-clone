@@ -9,6 +9,9 @@ import {
   Clock,
   Check,
   X,
+  Volume2,
+  VolumeX,
+  BellRing,
 } from 'lucide-react';
 import { useStudy } from '../../context/StudyContext';
 
@@ -23,30 +26,90 @@ const STUDY_TYPES = [
 
 const QUICK_COLORS = ['#5252D4', '#CC2947', '#10B981', '#F59E0B', '#3B82F6', '#8B5CF6'];
 
+let sharedAudioCtx = null;
+
+function getUnlockedAudioContext() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    if (sharedAudioCtx.state === 'suspended') {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function playPomodoroChime() {
+  const ctx = getUnlockedAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+    // Melodia tripla suave e bem audível (C5 -> E5 -> G5 -> C6, repetida 2x)
+    const notes = [
+      { freq: 523.25, start: 0.0, dur: 0.22 },
+      { freq: 659.25, start: 0.2, dur: 0.22 },
+      { freq: 783.99, start: 0.4, dur: 0.32 },
+      { freq: 1046.5, start: 0.65, dur: 0.45 },
+      { freq: 783.99, start: 1.25, dur: 0.22 },
+      { freq: 1046.5, start: 1.48, dur: 0.55 },
+    ];
+
+    notes.forEach(({ freq, start, dur }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + start);
+
+      gain.gain.setValueAtTime(0.001, now + start);
+      gain.gain.linearRampToValueAtTime(0.28, now + start + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(now + start);
+      osc.stop(now + start + dur + 0.02);
+    });
+  } catch {
+    // Ignora caso o dispositivo de áudio não esteja disponível
+  }
+}
+
+function sendNativeNotification(subjectName, minutes) {
+  const title = 'Pomodoro concluído! 🎉';
+  const body = subjectName
+    ? `${minutes} min de ${subjectName} finalizados. Hora de salvar sua sessão!`
+    : `${minutes} min de estudo finalizados. Hora de salvar sua sessão!`;
+
+  if (window.aprovadoNotify?.send) {
+    window.aprovadoNotify.send(title, body).catch(() => {});
+    return;
+  }
+
+  if (typeof window !== 'undefined' && 'Notification' in window) {
+    if (Notification.permission === 'granted') {
+      new Notification(title, { body });
+    } else if (Notification.permission !== 'denied') {
+      Notification.requestPermission().then((perm) => {
+        if (perm === 'granted') new Notification(title, { body });
+      });
+    }
+  }
+}
+
 function formatClock(totalSeconds) {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const h = String(Math.floor(safe / 3600)).padStart(2, '0');
   const m = String(Math.floor((safe % 3600) / 60)).padStart(2, '0');
   const s = String(safe % 60).padStart(2, '0');
   return `${h}:${m}:${s}`;
-}
-
-function playBeep() {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.value = 880;
-    gain.gain.value = 0.12;
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.45);
-  } catch {
-    // Ignora caso áudio esteja bloqueado
-  }
 }
 
 export default function StudyTimerBar() {
@@ -56,6 +119,14 @@ export default function StudyTimerBar() {
   const [contentId, setContentId] = useState('');
   const [mode, setMode] = useState('stopwatch');
   const [pomodoroMinutes, setPomodoroMinutes] = useState(25);
+  const [soundEnabled, setSoundEnabled] = useState(() => {
+    try {
+      return localStorage.getItem('aprovado_sound_enabled') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
   const [status, setStatus] = useState('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [startedAt, setStartedAt] = useState(null);
@@ -72,12 +143,27 @@ export default function StudyTimerBar() {
   const [newSubColor, setNewSubColor] = useState(QUICK_COLORS[0]);
 
   const intervalRef = useRef(null);
+  const soundEnabledRef = useRef(soundEnabled);
+  const selectedSubjectRef = useRef(null);
 
   const selectedSubject = subjects.find((s) => s.id === subjectId);
   const availableContents = selectedSubject?.contents || [];
   const pomodoroTarget = pomodoroMinutes * 60;
   const displaySeconds =
     mode === 'pomodoro' ? Math.max(0, pomodoroTarget - elapsedSeconds) : elapsedSeconds;
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+    try {
+      localStorage.setItem('aprovado_sound_enabled', String(soundEnabled));
+    } catch {
+      // Ignora erro de storage
+    }
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    selectedSubjectRef.current = selectedSubject;
+  }, [selectedSubject]);
 
   useEffect(() => {
     if (status === 'running') {
@@ -87,7 +173,10 @@ export default function StudyTimerBar() {
           if (mode === 'pomodoro' && next >= pomodoroTarget) {
             clearInterval(intervalRef.current);
             setStatus('paused');
-            playBeep();
+            if (soundEnabledRef.current) {
+              playPomodoroChime();
+            }
+            sendNativeNotification(selectedSubjectRef.current?.name, pomodoroMinutes);
             setShowSaveModal(true);
             return pomodoroTarget;
           }
@@ -99,7 +188,7 @@ export default function StudyTimerBar() {
     }
 
     return () => clearInterval(intervalRef.current);
-  }, [status, mode, pomodoroTarget]);
+  }, [status, mode, pomodoroTarget, pomodoroMinutes]);
 
   useEffect(() => {
     if (status === 'running' || status === 'paused') {
@@ -115,6 +204,15 @@ export default function StudyTimerBar() {
       alert('Selecione uma matéria antes de iniciar o cronômetro.');
       return;
     }
+
+    // Desbloqueia o AudioContext no clique do usuário para garantir o som ao final
+    getUnlockedAudioContext();
+
+    // Pede permissão de notificação caso esteja rodando no navegador
+    if (!window.aprovadoNotify && 'Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
+
     if (status === 'idle') {
       setStartedAt(new Date().toISOString());
       setElapsedSeconds(0);
@@ -122,7 +220,14 @@ export default function StudyTimerBar() {
     setStatus('running');
   };
 
+  const handleTestAlert = () => {
+    getUnlockedAudioContext();
+    playPomodoroChime();
+    sendNativeNotification(selectedSubject?.name || 'Teste de Alerta', pomodoroMinutes);
+  };
+
   const handlePauseToggle = () => {
+    getUnlockedAudioContext();
     setStatus((prev) => (prev === 'running' ? 'paused' : 'running'));
   };
 
@@ -226,6 +331,31 @@ export default function StudyTimerBar() {
                 <option value={50}>50m</option>
                 <option value={60}>60m</option>
               </select>
+            )}
+
+            {mode === 'pomodoro' && (
+              <div className="slide-down-in flex items-center gap-1 ml-1">
+                <button
+                  type="button"
+                  onClick={() => setSoundEnabled((v) => !v)}
+                  className={`p-1.5 rounded ${
+                    soundEnabled
+                      ? 'bg-gray-800 text-emerald-400 hover:bg-gray-700'
+                      : 'bg-gray-800 text-gray-500 hover:bg-gray-700'
+                  }`}
+                  title={soundEnabled ? 'Som do alarme ativado' : 'Som do alarme desativado'}
+                >
+                  {soundEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTestAlert}
+                  className="p-1.5 rounded bg-gray-800 text-indigo-300 hover:bg-gray-700 hover:text-white"
+                  title="Testar som e notificação do Pomodoro"
+                >
+                  <BellRing size={13} />
+                </button>
+              </div>
             )}
           </div>
 

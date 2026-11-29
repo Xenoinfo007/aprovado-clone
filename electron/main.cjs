@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, shell, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, shell, ipcMain, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -162,7 +162,6 @@ function setupAutoUpdater() {
   });
 
   if (app.isPackaged) {
-    // Verifica logo após abrir e depois a cada 2 horas
     setTimeout(() => {
       autoUpdater.checkForUpdates().catch(() => {});
     }, 3000);
@@ -175,6 +174,37 @@ function setupAutoUpdater() {
 
 // Handlers IPC para a interface
 ipcMain.handle('app:get-version', () => app.getVersion());
+
+ipcMain.handle('app:notify', (_event, { title, body }) => {
+  try {
+    if (Notification.isSupported()) {
+      const iconPath = path.join(__dirname, 'icon.svg');
+      const notification = new Notification({
+        title: title || 'Aprovado',
+        body: body || 'Sessão Pomodoro concluída!',
+        icon: fs.existsSync(iconPath) ? iconPath : undefined,
+        silent: false,
+      });
+
+      notification.on('click', () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          mainWindow.focus();
+        }
+      });
+
+      notification.show();
+    }
+
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isFocused()) {
+      mainWindow.flashFrame(true);
+    }
+    return { ok: true };
+  } catch (err) {
+    console.error('[Notification]', err?.message || err);
+    return { ok: false };
+  }
+});
 
 ipcMain.handle('updater:check', async () => {
   if (!app.isPackaged) {

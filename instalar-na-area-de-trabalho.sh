@@ -21,19 +21,21 @@ npm run build:frontend
 npx electron-builder --linux --publish never
 
 APPIMAGE_FILE=$(ls "$PROJECT_DIR"/dist/Aprovado-*.AppImage | head -n 1)
-chmod +x "$APPIMAGE_FILE"
+APP_DIR="$HOME/.local/bin"
+mkdir -p "$APP_DIR"
 
-DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Área de Trabalho")"
+cp "$APPIMAGE_FILE" "$APP_DIR/Aprovado.AppImage"
+chmod +x "$APP_DIR/Aprovado.AppImage"
+
+DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Área de trabalho")"
 mkdir -p "$DESKTOP_DIR"
-
-cp "$APPIMAGE_FILE" "$DESKTOP_DIR/Aprovado.AppImage"
-chmod +x "$DESKTOP_DIR/Aprovado.AppImage"
+rm -f "$DESKTOP_DIR/Aprovado.AppImage"
 
 cat > "$DESKTOP_DIR/Aprovado.desktop" <<EOF
 [Desktop Entry]
 Name=Aprovado
 Comment=Gerenciador de Estudos
-Exec="$DESKTOP_DIR/Aprovado.AppImage" --no-sandbox
+Exec="$APP_DIR/Aprovado.AppImage" --no-sandbox
 Icon=$PROJECT_DIR/electron/icon.svg
 Terminal=false
 Type=Application
@@ -44,4 +46,4 @@ chmod +x "$DESKTOP_DIR/Aprovado.desktop"
 gio set "$DESKTOP_DIR/Aprovado.desktop" metadata::trusted true 2>/dev/null || true
 
 echo ""
-echo "✅ Pronto! O executável 'Aprovado.AppImage' e o atalho 'Aprovado' foram criados em: $DESKTOP_DIR"
+echo "✅ Pronto! O executável ficou em $APP_DIR e apenas o atalho 'Aprovado' em: $DESKTOP_DIR"
