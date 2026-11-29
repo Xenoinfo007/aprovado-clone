@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  release-windows:
+  build-windows:
     runs-on: windows-2022
     timeout-minutes: 10
     steps:
@@ -41,13 +41,21 @@ jobs:
           npm install
           npm run build
 
-      - name: Publish Windows installer
+      - name: Build Windows installer
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
-        run: npx electron-builder --win --publish always
+        run: npx electron-builder --win --publish never
 
-  release-linux:
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: |
+            dist/*.exe
+            dist/*.exe.blockmap
+            dist/latest.yml
+
+  build-linux:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -78,7 +86,32 @@ jobs:
           npm install
           npm run build
 
-      - name: Publish Linux AppImage
+      - name: Build Linux AppImage
+        run: npx electron-builder --linux --publish never
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-dist
+          path: |
+            dist/*.AppImage
+            dist/latest-linux.yml
+
+  publish-release:
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish combined GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          draft: false
+          prerelease: false
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --linux --publish always
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
