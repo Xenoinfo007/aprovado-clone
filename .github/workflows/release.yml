@@ -25,7 +25,9 @@ jobs:
         run: |
           npm install
           npm install --prefix backend
-          npx --prefix backend prisma generate
+          cd backend
+          npx prisma generate
+          cd ..
           npm install --prefix frontend
 
       - name: Build frontend and publish Windows installer
@@ -50,7 +52,9 @@ jobs:
         run: |
           npm install
           npm install --prefix backend
-          npx --prefix backend prisma generate
+          cd backend
+          npx prisma generate
+          cd ..
           npm install --prefix frontend
 
       - name: Build frontend and publish Linux AppImage
