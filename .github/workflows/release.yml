@@ -21,28 +21,31 @@ jobs:
         with:
           node-version: 20
 
-      - name: Exclude workspace from Windows Defender
+      - name: Remove circular self-dependency if present
         shell: pwsh
         run: |
-          try { Add-MpPreference -ExclusionPath $PWD.Path } catch { Write-Host "Skipping Defender exclusion" }
+          node -e "const fs=require('fs'); for (const p of ['backend/package.json','frontend/package.json']) { if (!fs.existsSync(p)) continue; const pkg=JSON.parse(fs.readFileSync(p,'utf8')); let changed=false; for (const k of ['dependencies','devDependencies','optionalDependencies']) { if (pkg[k] && pkg[k]['aprovado-desktop']) { delete pkg[k]['aprovado-desktop']; changed=true; } } if (changed) fs.writeFileSync(p, JSON.stringify(pkg,null,2)+'\n'); }"
 
-      - name: Install dependencies and generate Prisma Client
-        shell: pwsh
+      - name: Install root dependencies
+        run: npm install
+
+      - name: Install backend dependencies and generate Prisma Client
+        working-directory: backend
         run: |
           npm install
-          npm install --prefix backend
-          cd backend
           npx prisma generate
-          cd ..
-          npm install --prefix frontend
 
-      - name: Build frontend and publish Windows installer
+      - name: Install frontend dependencies and build
+        working-directory: frontend
+        run: |
+          npm install
+          npm run build
+
+      - name: Publish Windows installer
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
-        run: |
-          npm run build:frontend
-          npx electron-builder --win --publish always
+        run: npx electron-builder --win --publish always
 
   release-linux:
     runs-on: ubuntu-latest
@@ -56,18 +59,26 @@ jobs:
         with:
           node-version: 20
 
-      - name: Install dependencies and generate Prisma Client
+      - name: Remove circular self-dependency if present
+        run: |
+          node -e "const fs=require('fs'); for (const p of ['backend/package.json','frontend/package.json']) { if (!fs.existsSync(p)) continue; const pkg=JSON.parse(fs.readFileSync(p,'utf8')); let changed=false; for (const k of ['dependencies','devDependencies','optionalDependencies']) { if (pkg[k] && pkg[k]['aprovado-desktop']) { delete pkg[k]['aprovado-desktop']; changed=true; } } if (changed) fs.writeFileSync(p, JSON.stringify(pkg,null,2)+'\n'); }"
+
+      - name: Install root dependencies
+        run: npm install
+
+      - name: Install backend dependencies and generate Prisma Client
+        working-directory: backend
         run: |
           npm install
-          npm install --prefix backend
-          cd backend
           npx prisma generate
-          cd ..
-          npm install --prefix frontend
 
-      - name: Build frontend and publish Linux AppImage
+      - name: Install frontend dependencies and build
+        working-directory: frontend
+        run: |
+          npm install
+          npm run build
+
+      - name: Publish Linux AppImage
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          npm run build:frontend
-          npx electron-builder --linux --publish always
+        run: npx electron-builder --linux --publish always

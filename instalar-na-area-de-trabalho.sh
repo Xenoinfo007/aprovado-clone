@@ -4,20 +4,20 @@ set -e
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$PROJECT_DIR"
 
-echo "1/4 - Instalando dependências..."
+echo "1/4 - Limpando referências circulares e instalando dependências..."
+node -e "const fs=require('fs'); for (const p of ['backend/package.json','frontend/package.json']) { if (!fs.existsSync(p)) continue; const pkg=JSON.parse(fs.readFileSync(p,'utf8')); let changed=false; for (const k of ['dependencies','devDependencies','optionalDependencies']) { if (pkg[k] && pkg[k]['aprovado-desktop']) { delete pkg[k]['aprovado-desktop']; changed=true; } } if (changed) fs.writeFileSync(p, JSON.stringify(pkg,null,2)+'\n'); }"
+rm -rf "$PROJECT_DIR/backend/node_modules/aprovado-desktop" "$PROJECT_DIR/frontend/node_modules/aprovado-desktop"
+
 npm install
-npm install --prefix backend
-npm install --prefix frontend
+(cd "$PROJECT_DIR/backend" && npm install)
+(cd "$PROJECT_DIR/frontend" && npm install)
 
 echo "2/4 - Preparando banco de dados local..."
-cd "$PROJECT_DIR/backend"
-npx prisma generate
-npx prisma db push
+(cd "$PROJECT_DIR/backend" && npx prisma generate && npx prisma db push)
 
 echo "3/4 - Compilando frontend e gerando executável AppImage..."
-cd "$PROJECT_DIR"
-rm -rf dist
-npm run build:frontend
+rm -rf "$PROJECT_DIR/dist"
+(cd "$PROJECT_DIR/frontend" && npm run build)
 npx electron-builder --linux --publish never
 
 APPIMAGE_FILE=$(ls "$PROJECT_DIR"/dist/Aprovado-*.AppImage | head -n 1)
