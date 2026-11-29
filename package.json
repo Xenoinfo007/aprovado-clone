@@ -1,6 +1,6 @@
 {
   "name": "aprovado-desktop",
-  "version": "2.2.6",
+  "version": "2.2.7",
   "description": "Gerenciador de estudos desktop com banco local e atualizações automáticas",
   "author": "Xenoinfo007",
   "main": "electron/main.cjs",
@@ -20,6 +20,7 @@
     "appId": "com.xenoinfo007.aprovado",
     "productName": "Aprovado",
     "asar": true,
+    "compression": "store",
     "directories": {
       "output": "dist"
     },
@@ -37,10 +38,10 @@
           "node_modules/.prisma/**/*",
           "!node_modules/nodemon/**/*",
           "!node_modules/prisma/**/*",
-          "!node_modules/@prisma/engines/*linux*",
-          "!node_modules/@prisma/engines/*darwin*",
+          "!node_modules/@prisma/engines/**/*",
           "!node_modules/**/*.map",
           "!node_modules/**/*.md",
+          "!node_modules/**/*.d.ts",
           "!prisma/*.db",
           "!prisma/*.db-journal",
           "!.env"
@@ -56,6 +57,11 @@
     ],
     "win": {
       "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "differentialPackage": false
     },
     "linux": {
       "target": "AppImage",
