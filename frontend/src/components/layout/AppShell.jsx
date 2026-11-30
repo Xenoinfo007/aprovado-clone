@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { DownloadCloud, RefreshCw, RotateCw, CheckCircle2 } from 'lucide-react';
+import { DownloadCloud, RefreshCw, RotateCw, CheckCircle2, HelpCircle } from 'lucide-react';
 import { api } from '../../services/api';
 import StudyTimerBar from './StudyTimerBar';
 
@@ -13,7 +13,7 @@ const NAV_ITEMS = [
   { id: 'acompanhamento', label: 'Acompanhamento' },
 ];
 
-export default function AppShell({ activeTab, onChangeTab, children }) {
+export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, children }) {
   const [pendingReviews, setPendingReviews] = useState(0);
   const [appVersion, setAppVersion] = useState('');
   const [updateStatus, setUpdateStatus] = useState({ state: 'idle', percent: 0, message: '' });
@@ -120,19 +120,33 @@ export default function AppShell({ activeTab, onChangeTab, children }) {
             })}
           </nav>
 
-          <button
-            type="button"
-            onClick={handleCheckUpdate}
-            title={updateStatus.message || 'Verificar se há nova atualização'}
-            className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/70 px-3 py-1.5 rounded-full"
-          >
-            {updateStatus.state === 'checking' ? (
-              <RefreshCw size={12} className="animate-spin text-[#5252D4]" />
-            ) : (
-              <CheckCircle2 size={12} className="text-emerald-600" />
+          <div className="flex items-center gap-2">
+            {onOpenTutorial && (
+              <button
+                type="button"
+                onClick={onOpenTutorial}
+                title="Abrir tutorial de como usar o Aprovado"
+                className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200/80 hover:text-slate-900 border border-slate-200/80 px-2.5 py-1.5 rounded-full"
+              >
+                <HelpCircle size={13} className="text-[#5252D4]" />
+                <span className="hidden sm:inline">Tutorial</span>
+              </button>
             )}
-            <span>{appVersion ? `v${appVersion}` : 'Local'}</span>
-          </button>
+
+            <button
+              type="button"
+              onClick={handleCheckUpdate}
+              title={updateStatus.message || 'Verificar se há nova atualização'}
+              className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200/70 px-3 py-1.5 rounded-full"
+            >
+              {updateStatus.state === 'checking' ? (
+                <RefreshCw size={12} className="animate-spin text-[#5252D4]" />
+              ) : (
+                <CheckCircle2 size={12} className="text-emerald-600" />
+              )}
+              <span>{appVersion ? `v${appVersion}` : 'Local'}</span>
+            </button>
+          </div>
         </div>
 
         <div className="md:hidden flex items-center gap-1 overflow-x-auto px-4 pb-2.5">

@@ -2,13 +2,26 @@ const { app, BrowserWindow, dialog, shell, ipcMain, Notification } = require('el
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
-const { fork } = require('child_process');
+const { pathToFileURL } = require('url');
 const { autoUpdater } = require('electron-updater');
 
 let mainWindow;
-let backendProcess;
-let backendLogs = '';
+let backendModule = null;
+let activeApiUrl = 'http://127.0.0.1:3333/api';
 let updateCheckInterval = null;
+
+// Evita abrir duas instâncias simultâneas disputando a mesma porta/banco
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+}
 
 function sendUpdateStatus(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -16,68 +29,57 @@ function sendUpdateStatus(payload) {
   }
 }
 
-function waitForBackend(retries = 30) {
-  return new Promise((resolve, reject) => {
-    const check = (attempt) => {
-      const req = http.get('http://127.0.0.1:3333/api/health', (res) => {
-        if (res.statusCode === 200) {
-          resolve();
-        } else if (attempt < retries) {
-          setTimeout(() => check(attempt + 1), 300);
-        } else {
-          reject(new Error(`Servidor respondeu com status ${res.statusCode}`));
-        }
-      });
-
-      req.on('error', () => {
-        if (attempt < retries) {
-          setTimeout(() => check(attempt + 1), 300);
-        } else {
-          reject(new Error(backendLogs || 'O servidor interno na porta 3333 não iniciou.'));
-        }
-      });
-    };
-
-    check(1);
+function isHealthEndpointReady(port = 3333) {
+  return new Promise((resolve) => {
+    const req = http.get(`http://127.0.0.1:${port}/api/health`, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.setTimeout(500, () => {
+      req.destroy();
+      resolve(false);
+    });
+    req.on('error', () => resolve(false));
   });
 }
 
-function startBackend() {
+async function startEmbeddedBackend() {
   const isDev = !app.isPackaged;
+
+  // Em desenvolvimento, reaproveita o backend caso já esteja rodando manualmente
+  if (isDev && (await isHealthEndpointReady(3333))) {
+    activeApiUrl = 'http://127.0.0.1:3333/api';
+    return;
+  }
+
   const backendDir = isDev
     ? path.join(__dirname, '../backend')
     : path.join(process.resourcesPath, 'backend');
 
-  const backendEntry = path.join(backendDir, 'src/server.js');
-  const userDataDir = app.getPath('userData');
-  const userDbPath = path.join(userDataDir, 'aprovado.db');
+  const backendEntry = path.join(backendDir, 'src', 'server.js');
+  if (!fs.existsSync(backendEntry)) {
+    throw new Error(`Arquivo do servidor não encontrado em: ${backendEntry}`);
+  }
 
+  const userDataDir = app.getPath('userData');
+  fs.mkdirSync(userDataDir, { recursive: true });
+
+  const userDbPath = path.join(userDataDir, 'aprovado.db');
   if (!fs.existsSync(userDbPath)) {
-    const templateDb = path.join(backendDir, 'prisma/dev.db');
+    const templateDb = path.join(backendDir, 'prisma', 'dev.db');
     if (fs.existsSync(templateDb)) {
       fs.copyFileSync(templateDb, userDbPath);
     }
   }
 
-  backendProcess = fork(backendEntry, [], {
-    cwd: backendDir,
-    env: {
-      ...process.env,
-      ELECTRON_RUN_AS_NODE: '1',
-      PORT: '3333',
-      DATABASE_URL: `file:${userDbPath}`,
-    },
-    silent: true,
-  });
+  // Normaliza barras para compatibilidade total do Prisma SQLite no Windows e Linux
+  const normalizedDbPath = userDbPath.replace(/\\/g, '/');
+  process.env.DATABASE_URL = `file:${normalizedDbPath}`;
+  process.env.PORT = '3333';
 
-  backendProcess.stdout?.on('data', (chunk) => {
-    backendLogs += chunk.toString();
-  });
-
-  backendProcess.stderr?.on('data', (chunk) => {
-    backendLogs += chunk.toString();
-    console.error('[Backend]', chunk.toString());
-  });
+  backendModule = await import(pathToFileURL(backendEntry).href);
+  const { port } = await backendModule.startServer({ port: 3333 });
+  activeApiUrl = `http://127.0.0.1:${port}/api`;
 }
 
 function createWindow() {
@@ -91,6 +93,7 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
+      additionalArguments: [`--aprovado-api-url=${activeApiUrl}`],
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
@@ -173,6 +176,10 @@ function setupAutoUpdater() {
 }
 
 // Handlers IPC para a interface
+ipcMain.on('app:get-api-url', (event) => {
+  event.returnValue = activeApiUrl;
+});
+
 ipcMain.handle('app:get-version', () => app.getVersion());
 
 ipcMain.handle('app:notify', (_event, { title, body }) => {
@@ -219,27 +226,34 @@ ipcMain.handle('updater:check', async () => {
   }
 });
 
-ipcMain.handle('updater:install', () => {
-  if (backendProcess) backendProcess.kill();
+ipcMain.handle('updater:install', async () => {
+  if (backendModule?.stopServer) {
+    await backendModule.stopServer().catch(() => {});
+  }
   autoUpdater.quitAndInstall(false, true);
 });
 
 app.whenReady().then(async () => {
-  startBackend();
+  if (!gotTheLock) return;
+
   try {
-    await waitForBackend();
+    await startEmbeddedBackend();
   } catch (err) {
+    console.error('[Backend Init Error]', err);
     dialog.showErrorBox(
       'Erro ao iniciar banco de dados local',
-      `Não foi possível conectar ao servidor interno:\n\n${err.message}`
+      `Não foi possível iniciar o servidor interno:\n\n${err?.stack || err?.message || String(err)}`
     );
   }
+
   createWindow();
   setupAutoUpdater();
 });
 
-app.on('window-all-closed', () => {
+app.on('window-all-closed', async () => {
   if (updateCheckInterval) clearInterval(updateCheckInterval);
-  if (backendProcess) backendProcess.kill();
+  if (backendModule?.stopServer) {
+    await backendModule.stopServer().catch(() => {});
+  }
   if (process.platform !== 'darwin') app.quit();
 });

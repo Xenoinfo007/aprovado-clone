@@ -1,6 +1,6 @@
 {
   "name": "aprovado-desktop",
-  "version": "2.2.9",
+  "version": "2.3.0",
   "description": "Gerenciador de estudos desktop com banco local e atualizações automáticas",
   "author": "Xenoinfo007",
   "main": "electron/main.cjs",
@@ -34,7 +34,6 @@
         "to": "backend",
         "filter": [
           "**/*",
-          "node_modules/.prisma/**/*",
           "!node_modules/aprovado-desktop",
           "!node_modules/aprovado-desktop/**/*",
           "!node_modules/nodemon/**/*",
@@ -46,6 +45,13 @@
           "!prisma/*.db",
           "!prisma/*.db-journal",
           "!.env"
+        ]
+      },
+      {
+        "from": "backend/node_modules/.prisma",
+        "to": "backend/node_modules/.prisma",
+        "filter": [
+          "**/*"
         ]
       }
     ],

@@ -50,7 +50,6 @@ function playPomodoroChime() {
 
   try {
     const now = ctx.currentTime;
-    // Melodia tripla suave e bem audível (C5 -> E5 -> G5 -> C6, repetida 2x)
     const notes = [
       { freq: 523.25, start: 0.0, dur: 0.22 },
       { freq: 659.25, start: 0.2, dur: 0.22 },
@@ -205,10 +204,8 @@ export default function StudyTimerBar() {
       return;
     }
 
-    // Desbloqueia o AudioContext no clique do usuário para garantir o som ao final
     getUnlockedAudioContext();
 
-    // Pede permissão de notificação caso esteja rodando no navegador
     if (!window.aprovadoNotify && 'Notification' in window && Notification.permission === 'default') {
       Notification.requestPermission().catch(() => {});
     }
@@ -330,6 +327,8 @@ export default function StudyTimerBar() {
                 <option value={45}>45m</option>
                 <option value={50}>50m</option>
                 <option value={60}>60m</option>
+                <option value={90}>90m</option>
+                <option value={120}>120m</option>
               </select>
             )}
 

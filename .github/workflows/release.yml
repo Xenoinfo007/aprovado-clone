@@ -34,6 +34,7 @@ jobs:
         run: |
           npm install
           npx prisma generate
+          node -e "const fs=require('fs'); if (!fs.existsSync('node_modules/.prisma/client')) { throw new Error('Prisma Client não foi gerado'); }"
 
       - name: Install frontend dependencies and build
         working-directory: frontend
@@ -79,6 +80,7 @@ jobs:
         run: |
           npm install
           npx prisma generate
+          node -e "const fs=require('fs'); if (!fs.existsSync('node_modules/.prisma/client')) { throw new Error('Prisma Client não foi gerado'); }"
 
       - name: Install frontend dependencies and build
         working-directory: frontend

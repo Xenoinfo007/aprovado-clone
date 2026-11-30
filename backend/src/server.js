@@ -2,6 +2,8 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import dotenv from 'dotenv';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { PrismaClient } from '@prisma/client';
 
 import { directAccessMiddleware, ensureLocalUser } from './middleware/auth.js';
@@ -11,17 +13,18 @@ import reviewsRouter from './routes/reviews.js';
 import studyPlanRouter from './routes/studyPlan.js';
 import studyCycleRouter from './routes/studyCycle.js';
 
-dotenv.config();
+if (!process.env.DATABASE_URL) {
+  dotenv.config();
+}
 
 const app = express();
 export const prisma = new PrismaClient();
 
-app.use(helmet());
+app.use(helmet({ crossOriginResourcePolicy: false }));
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 
 async function initDatabaseSchema() {
-  // No SQLite, alguns PRAGMAs retornam linhas; $queryRawUnsafe funciona para todos sem erro P2010
   const pragmas = [
     'PRAGMA journal_mode = WAL;',
     'PRAGMA synchronous = NORMAL;',
@@ -162,16 +165,58 @@ app.use('/api/reviews', directAccessMiddleware, reviewsRouter);
 app.use('/api/study-plan', directAccessMiddleware, studyPlanRouter);
 app.use('/api/study-cycle', directAccessMiddleware, studyCycleRouter);
 
-const PORT = process.env.PORT || 3333;
+let httpServer = null;
 
-initDatabaseSchema()
-  .then(() => ensureLocalUser())
-  .then(() => {
-    app.listen(PORT, '127.0.0.1', () => {
-      console.log(`🚀 Aprovado Backend otimizado ativo em http://127.0.0.1:${PORT}`);
+function listenOnPort(port) {
+  return new Promise((resolve, reject) => {
+    const server = app.listen(port, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({ server, port: typeof addr === 'object' && addr ? addr.port : port });
     });
-  })
-  .catch((err) => {
+    server.once('error', reject);
+  });
+}
+
+export async function startServer({ port = Number(process.env.PORT) || 3333 } = {}) {
+  if (httpServer) {
+    const addr = httpServer.address();
+    return { server: httpServer, port: typeof addr === 'object' && addr ? addr.port : port };
+  }
+
+  await initDatabaseSchema();
+  await ensureLocalUser();
+
+  try {
+    const result = await listenOnPort(port);
+    httpServer = result.server;
+    console.log(`🚀 Aprovado Backend ativo em http://127.0.0.1:${result.port}`);
+    return result;
+  } catch (err) {
+    // Se a porta 3333 estiver ocupada por outro programa no Windows, usa automaticamente uma porta livre
+    if (err?.code === 'EADDRINUSE' && port !== 0) {
+      const result = await listenOnPort(0);
+      httpServer = result.server;
+      console.log(`🚀 Aprovado Backend ativo (porta alternativa) em http://127.0.0.1:${result.port}`);
+      return result;
+    }
+    throw err;
+  }
+}
+
+export async function stopServer() {
+  if (httpServer) {
+    await new Promise((resolve) => httpServer.close(() => resolve()));
+    httpServer = null;
+  }
+  await prisma.$disconnect().catch(() => {});
+}
+
+const currentFile = fileURLToPath(import.meta.url);
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(currentFile);
+
+if (isDirectRun) {
+  startServer().catch((err) => {
     console.error('Falha crítica ao iniciar banco local:', err);
     process.exit(1);
   });
+}
