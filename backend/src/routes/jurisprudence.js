@@ -12,6 +12,7 @@ import {
   fetchOfficialStjSumulas,
   fetchTargetedCourtDecisions,
   fetchUpcomingJudgments,
+  isDizerODireitoIndexOnlyPost,
   isInstitutionalNoise,
 } from '../utils/officialCourtsScraper.js';
 
@@ -945,11 +946,38 @@ async function ensureSeedLibrary() {
 
 async function purgeJunkRecords() {
   const rows = await prisma.$queryRawUnsafe(
-    `SELECT "id", "title", "summary", "kind" FROM "JurisprudenceItem" WHERE "kind" NOT IN ('SUMULA_VINCULANTE')`
+    `SELECT "id", "title", "summary", "fullContent", "url", "sourceName", "kind" FROM "JurisprudenceItem"`
   );
   let removed = 0;
   for (const row of rows) {
-    if (isInstitutionalNoise(row.title || '', row.summary || '')) {
+    // Nunca apaga a biblioteca curada offline nem cadastros manuais do usuário
+    if (
+      String(row.id).startsWith('sv-') ||
+      String(row.id).startsWith('prec-') ||
+      String(row.id).startsWith('jur-custom-')
+    ) {
+      continue;
+    }
+
+    const url = String(row.url || '');
+    const title = String(row.title || '');
+    const summary = String(row.summary || '');
+    const fullContent = String(row.fullContent || '');
+    const sourceName = String(row.sourceName || '');
+
+    const isGoogleNewsStub =
+      /news\.google\.com/i.test(url) ||
+      (/&nbsp;|stf noticias|stj noticias/i.test(`${summary} ${fullContent}`) &&
+        fullContent.length < 320);
+
+    const isDodIndex =
+      sourceName === 'Dizer o Direito' &&
+      isDizerODireitoIndexOnlyPost(title, summary, fullContent);
+
+    const isNoise =
+      row.kind !== 'SUMULA_VINCULANTE' && isInstitutionalNoise(title, summary);
+
+    if (isGoogleNewsStub || isDodIndex || isNoise) {
       await prisma.$executeRawUnsafe(`DELETE FROM "JurisprudenceItem" WHERE "id" = ?`, row.id);
       removed += 1;
     }
@@ -1077,10 +1105,10 @@ async function syncAllLegalSources() {
       const item = courtDecisions[i];
       let fullContent = item.fullContent || '';
 
-      if (fullContent.length < 260 && i < 10 && !item.url.includes('news.google.com')) {
+      if (fullContent.length < 300 && i < 16 && !item.url.includes('news.google.com')) {
         try {
-          const extracted = await fetchPageReadableContent(item.url, 8000);
-          if (extracted && extracted.length >= 200) fullContent = extracted;
+          const extracted = await fetchPageReadableContent(item.url, 9000);
+          if (extracted && extracted.length >= 220) fullContent = extracted;
         } catch {
           // Extrai sob demanda ao clicar em Ler Teor
         }
@@ -1089,7 +1117,7 @@ async function syncAllLegalSources() {
       const classified = classifyLegalDocument(
         item.title,
         `${item.summary} ${fullContent.slice(0, 500)}`,
-        item.court,
+        item.court || 'AUTO',
         item.categories || [],
         '',
         item.sourceName
@@ -1100,7 +1128,7 @@ async function syncAllLegalSources() {
 
       await upsertJurisprudenceRecord({
         id,
-        court: item.court || classified.court,
+        court: item.court && item.court !== 'AUTO' ? item.court : classified.court,
         kind: classified.kind,
         relevance: classified.relevance,
         sourceName: item.sourceName || `${item.court} Oficial`,
@@ -1207,7 +1235,7 @@ function hydrateRow(row) {
     area: row.area,
     topics,
     title: row.title,
-    summary: row.summary || '',
+    summary: cleanLegacyReadableText(row.summary || '').replace(/\n+/g, ' '),
     fullContent,
     hasFullContent: fullContent.length >= 160 || row.kind === 'SUMULA_VINCULANTE',
     url: row.url || '',

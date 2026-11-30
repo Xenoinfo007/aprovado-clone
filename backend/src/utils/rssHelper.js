@@ -53,8 +53,7 @@ const BROWSER_HEADERS = {
   'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.7,en;q=0.6',
 };
 
-export function decodeHtmlEntities(input) {
-  if (!input) return '';
+function decodeHtmlEntitiesOnce(input) {
   return String(input)
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
@@ -76,6 +75,20 @@ export function decodeHtmlEntities(input) {
     );
 }
 
+/**
+ * Decodifica entidades HTML mesmo quando vêm duplamente escapadas (ex.: &amp;nbsp; -> espaço)
+ */
+export function decodeHtmlEntities(input) {
+  if (!input) return '';
+  let current = String(input);
+  for (let pass = 0; pass < 3; pass += 1) {
+    const next = decodeHtmlEntitiesOnce(current);
+    if (next === current) break;
+    current = next;
+  }
+  return current.replace(/&nbsp;/gi, ' ');
+}
+
 export function stripHtml(input) {
   if (!input) return '';
   return decodeHtmlEntities(input)
@@ -83,25 +96,27 @@ export function stripHtml(input) {
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/[\u00FE\uF000-\uF8FF\u200B\uFEFF]/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 const BOILERPLATE_LINE_REGEX =
-  /^(?:compartilhe|compartilhar|tweetar|whatsapp|telegram|facebook|twitter|linkedin|imprimir|ouvir|enviar por e-mail|leia tamb[eé]m|veja tamb[eé]m|assine|cadastre-se|pol[ií]tica de privacidade|aceitar cookies|publicidade|an[uú]ncio|ir para o conte[uú]do|menu|buscar|baixar vers[aã]o completa:?|baixar vers[aã]o resumida:?|clique aqui para baixar.*|baixe aqui.*|confira abaixo o [ií]ndice\.?\s*bons estudos\.?|bons estudos\.?|julgado importante.*mudan[cç]a de entendimento|comentado|þ|b|p|\*)$/i;
+  /^(?:compartilhe|compartilhar|tweetar|whatsapp|telegram|facebook|twitter|linkedin|imprimir|ouvir|enviar por e-mail|leia tamb[eé]m|veja tamb[eé]m|assine|cadastre-se|pol[ií]tica de privacidade|aceitar cookies|publicidade|an[uú]ncio|ir para o conte[uú]do|menu|buscar|baixar vers[aã]o completa:?|baixar vers[aã]o resumida:?|clique aqui para baixar.*|baixe aqui.*|confira abaixo o [ií]ndice\.?\s*bons estudos\.?|bons estudos\.?|julgado importante.*mudan[cç]a de entendimento|comentado|stf noticias|stj noticias|þ|b|p|\*)$/i;
 
 /**
- * Normaliza e repara textos já extraídos (une frases quebradas no meio e remove lixo editorial)
+ * Normaliza e repara textos (decodifica entidades residuais, une frases quebradas e remove ruídos)
  */
 export function cleanLegacyReadableText(input) {
   if (!input) return '';
-  let text = String(input)
+  let text = decodeHtmlEntities(input)
     .replace(/[\u00FE\uF000-\uF8FF\u200B\uFEFF]/g, '')
+    .replace(/\u00A0/g, ' ')
     .replace(/\r/g, '\n');
 
   const rawLines = text
     .split('\n')
-    .map((l) => l.replace(/[ \t\u00A0]+/g, ' ').trim())
+    .map((l) => l.replace(/[ \t]+/g, ' ').trim())
     .filter((l) => l.length > 0 && !BOILERPLATE_LINE_REGEX.test(l));
 
   const merged = [];
@@ -114,13 +129,11 @@ export function cleanLegacyReadableText(input) {
       const prevIsUpperWord = /^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ]{2,24}$/.test(prev);
       const currIsUpperWord = /^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ\s/-]{2,40}$/.test(line);
 
-      // Une títulos de ramo quebrados em linhas separadas (ex.: "DIREITO" + "ADMINISTRATIVO")
-      if (prevIsUpperWord && currIsUpperWord && (prev.length + line.length) <= 45) {
+      if (prevIsUpperWord && currIsUpperWord && prev.length + line.length <= 45) {
         merged[merged.length - 1] = `${prev} ${line}`;
         continue;
       }
 
-      // Une linhas quebradas no meio de uma frase (prev não termina com pontuação final e curr começa com minúscula ou continuação)
       const prevEndsSentence = /[.!?;:»”")]\s*$/.test(prev);
       const prevIsBullet = prev.startsWith('• ');
       const currIsBullet = line.startsWith('• ') || line.startsWith('§ ');
@@ -130,9 +143,13 @@ export function cleanLegacyReadableText(input) {
         !currIsBullet &&
         prev.length < 78 &&
         !/^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ\s0-9º°.-]{4,50}$/.test(prev) &&
-        (currStartsLower || /^(?:O|A|Os|As|Do|Da|Dos|Das|No|Na|Nos|Nas|De|Em|Por|Para|Com|Que|Se|E|Ou)\b/.test(line));
+        (currStartsLower ||
+          /^(?:O|A|Os|As|Do|Da|Dos|Das|No|Na|Nos|Nas|De|Em|Por|Para|Com|Que|Se|E|Ou)\b/.test(line));
 
-      if ((!prevEndsSentence && !currIsBullet && currStartsLower) || (prevShortFragment && !prevIsBullet)) {
+      if (
+        (!prevEndsSentence && !currIsBullet && currStartsLower) ||
+        (prevShortFragment && !prevIsBullet)
+      ) {
         merged[merged.length - 1] = `${prev} ${line}`;
         continue;
       }
@@ -145,13 +162,12 @@ export function cleanLegacyReadableText(input) {
 }
 
 /**
- * Converte HTML rico em texto limpo preservando parágrafos reais (sem quebrar no meio de frases!)
+ * Converte HTML rico em texto limpo preservando parágrafos reais (sem quebrar no meio de frases)
  */
 export function htmlToReadableText(rawHtml) {
   if (!rawHtml) return '';
   let html = decodeHtmlEntities(rawHtml);
 
-  // 1. Remove blocos não textuais
   html = html
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<script[\s\S]*?<\/script>/gi, '')
@@ -161,10 +177,9 @@ export function htmlToReadableText(rawHtml) {
     .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
     .replace(/<form[\s\S]*?<\/form>/gi, '');
 
-  // 2. CRUCIAL: No HTML, quebras de linha do código-fonte são apenas espaços em branco!
+  // Quebras de linha do código-fonte HTML são espaços em branco, não quebras de parágrafo
   html = html.replace(/[\r\n\t]+/g, ' ');
 
-  // 3. Converte apenas tags estruturais reais em quebras de parágrafo
   html = html
     .replace(/(?:<br\s*\/?>\s*){2,}/gi, '\n\n')
     .replace(/<br\s*\/?>/gi, '\n')
@@ -194,7 +209,7 @@ export function extractMainArticleFromHtml(html) {
     .replace(/<aside\b[\s\S]*?<\/aside>/gi, '');
 
   const candidateSelectors = [
-    /<div\b[^>]*class=["'][^"']*(?:post-body|entry-content|article-content|noticia-texto|texto-noticia|materia-conteudo|conteudo-noticia|stf-noticia|text-noticia|single-content)[^"']*["'][^>]*>([\s\S]*?)<\/div>/i,
+    /<div\b[^>]*class=["'][^"']*(?:post-body|entry-content|article-content|noticia-texto|texto-noticia|materia-conteudo|conteudo-noticia|stf-noticia|text-noticia|single-content|conteudo-materia)[^"']*["'][^>]*>([\s\S]*?)<\/div>/i,
     /<article\b[^>]*>([\s\S]*?)<\/article>/i,
     /<main\b[^>]*>([\s\S]*?)<\/main>/i,
     /<div\b[^>]*id=["'](?:conteudo|content|noticia|texto|materia|articleBody)["'][^>]*>([\s\S]*?)<\/div>/i,
@@ -268,6 +283,7 @@ export async function fetchRawText(url, timeoutMs = 11000) {
 
 export async function fetchPageReadableContent(url, timeoutMs = 12000) {
   if (!url || !/^https?:\/\//i.test(url)) return '';
+  if (/news\.google\.com/i.test(url)) return '';
   const { text } = await fetchRawText(url, timeoutMs);
   return extractMainArticleFromHtml(text);
 }
@@ -400,7 +416,7 @@ export async function fetchBloggerJsonFeed(jsonUrl, sourceName, timeoutMs = 1200
     const url = altLink?.href || '';
 
     const rawHtml = entry?.content?.$t || entry?.summary?.$t || '';
-    const fullContent = htmlToReadableText(rawHtml).slice(0, 22000);
+    const fullContent = htmlToReadableText(rawHtml).slice(0, 24000);
     const summary = stripHtml(rawHtml).slice(0, 520);
 
     const rawDate = entry?.published?.$t || entry?.updated?.$t || '';

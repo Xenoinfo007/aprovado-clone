@@ -30,8 +30,19 @@ function formatEditorialDate(iso) {
 const NOISE_BLOCK_REGEX =
   /^(?:baixar vers[aã]o completa:?|baixar vers[aã]o resumida:?|confira abaixo o [ií]ndice\.?\s*bons estudos\.?|bons estudos\.?|comentado|þ|b|p|\*)$/i;
 
+function decodeStrayEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/gi, '&')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\u00A0/g, ' ');
+}
+
 function normalizeReaderBlocks(rawText) {
-  const cleaned = String(rawText || '')
+  const cleaned = decodeStrayEntities(decodeStrayEntities(rawText))
     .replace(/[\u00FE\uF000-\uF8FF\u200B\uFEFF]/g, '')
     .replace(/\r/g, '\n')
     .trim();
