@@ -64,7 +64,7 @@ export default function ActivityModal() {
       setStudyType(prefill?.studyType || 'VIDEO');
       setExercisesTotal(0);
       setExercisesCorrect(0);
-      setNotes('');
+      setNotes(prefill?.notes || '');
     }
   }, [isOpen, activity, prefill, subjects]);
 

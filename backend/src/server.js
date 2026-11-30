@@ -13,6 +13,8 @@ import reviewsRouter from './routes/reviews.js';
 import studyPlanRouter from './routes/studyPlan.js';
 import studyCycleRouter from './routes/studyCycle.js';
 import historyRouter from './routes/history.js';
+import articlesRouter from './routes/articles.js';
+import jurisprudenceRouter from './routes/jurisprudence.js';
 
 if (!process.env.DATABASE_URL) {
   dotenv.config();
@@ -144,10 +146,57 @@ async function initDatabaseSchema() {
       CONSTRAINT "StudyPlanItem_planId_fkey" FOREIGN KEY ("planId") REFERENCES "StudyPlan" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
       CONSTRAINT "StudyPlanItem_subjectId_fkey" FOREIGN KEY ("subjectId") REFERENCES "Subject" ("id") ON DELETE CASCADE ON UPDATE CASCADE
     );`,
+    `CREATE TABLE IF NOT EXISTS "StudyPlanDaySlot" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "planId" TEXT NOT NULL,
+      "dayOfWeek" INTEGER NOT NULL,
+      "subjectId" TEXT NOT NULL,
+      "durationSeconds" INTEGER NOT NULL DEFAULT 3600,
+      "topic" TEXT,
+      "orderIndex" INTEGER NOT NULL DEFAULT 0,
+      CONSTRAINT "StudyPlanDaySlot_planId_fkey" FOREIGN KEY ("planId") REFERENCES "StudyPlan" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
+      CONSTRAINT "StudyPlanDaySlot_subjectId_fkey" FOREIGN KEY ("subjectId") REFERENCES "Subject" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );`,
+    `CREATE TABLE IF NOT EXISTS "ArticleSource" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "name" TEXT NOT NULL,
+      "url" TEXT NOT NULL,
+      "category" TEXT NOT NULL DEFAULT 'Notícias Jurídicas',
+      "enabled" INTEGER NOT NULL DEFAULT 1,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );`,
+    `CREATE TABLE IF NOT EXISTS "CachedArticle" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "sourceId" TEXT NOT NULL,
+      "sourceName" TEXT NOT NULL,
+      "title" TEXT NOT NULL,
+      "summary" TEXT,
+      "url" TEXT NOT NULL,
+      "imageUrl" TEXT,
+      "publishedAt" DATETIME NOT NULL,
+      "fetchedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );`,
+    `CREATE TABLE IF NOT EXISTS "JurisprudenceItem" (
+      "id" TEXT NOT NULL PRIMARY KEY,
+      "court" TEXT NOT NULL,
+      "kind" TEXT NOT NULL DEFAULT 'DECISAO',
+      "referenceCode" TEXT,
+      "area" TEXT NOT NULL,
+      "topicsJson" TEXT NOT NULL DEFAULT '[]',
+      "title" TEXT NOT NULL,
+      "summary" TEXT,
+      "url" TEXT,
+      "publishedAt" DATETIME NOT NULL,
+      "isRead" INTEGER NOT NULL DEFAULT 0,
+      "notes" TEXT DEFAULT ''
+    );`,
     `CREATE INDEX IF NOT EXISTS "idx_subject_user" ON "Subject"("userId");`,
     `CREATE INDEX IF NOT EXISTS "idx_content_subject" ON "Content"("subjectId");`,
     `CREATE INDEX IF NOT EXISTS "idx_activity_user_date" ON "Activity"("userId", "startedAt" DESC);`,
-    `CREATE INDEX IF NOT EXISTS "idx_review_user_status" ON "Review"("userId", "status");`
+    `CREATE INDEX IF NOT EXISTS "idx_review_user_status" ON "Review"("userId", "status");`,
+    `CREATE INDEX IF NOT EXISTS "idx_cached_article_date" ON "CachedArticle"("publishedAt" DESC);`,
+    `CREATE INDEX IF NOT EXISTS "idx_juris_area_court" ON "JurisprudenceItem"("court", "area", "publishedAt" DESC);`,
+    `CREATE INDEX IF NOT EXISTS "idx_plan_slot_plan" ON "StudyPlanDaySlot"("planId", "dayOfWeek");`
   ];
 
   for (const sql of statements) {
@@ -171,6 +220,8 @@ app.use('/api/reviews', directAccessMiddleware, reviewsRouter);
 app.use('/api/study-plan', directAccessMiddleware, studyPlanRouter);
 app.use('/api/study-cycle', directAccessMiddleware, studyCycleRouter);
 app.use('/api/history', directAccessMiddleware, historyRouter);
+app.use('/api/articles', directAccessMiddleware, articlesRouter);
+app.use('/api/jurisprudence', directAccessMiddleware, jurisprudenceRouter);
 
 let httpServer = null;
 

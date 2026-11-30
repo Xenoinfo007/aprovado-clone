@@ -8,6 +8,7 @@ import Analytics from './pages/Analytics';
 import StudyCycle from './pages/StudyCycle';
 import Planning from './pages/Planning';
 import Reviews from './pages/Reviews';
+import Jurisprudence from './pages/Jurisprudence';
 import ActivityModal from './components/activities/ActivityModal';
 import OnboardingTutorial from './components/tutorial/OnboardingTutorial';
 
@@ -53,6 +54,8 @@ export default function App() {
         return <Planning />;
       case 'revisoes':
         return <Reviews />;
+      case 'jurisprudencia':
+        return <Jurisprudence />;
       default:
         return <Dashboard />;
     }

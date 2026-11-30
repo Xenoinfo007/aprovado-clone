@@ -10,6 +10,7 @@ const NAV_ITEMS = [
   { id: 'revisoes', label: 'Revisões' },
   { id: 'planejamento', label: 'Planejamento' },
   { id: 'ciclo', label: 'Ciclo de estudos' },
+  { id: 'jurisprudencia', label: 'Jurisprudência' },
   { id: 'acompanhamento', label: 'Acompanhamento' },
 ];
 
