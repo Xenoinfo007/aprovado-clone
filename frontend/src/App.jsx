@@ -5,10 +5,9 @@ import Dashboard from './pages/Dashboard';
 import Activities from './pages/Activities';
 import Subjects from './pages/Subjects';
 import Analytics from './pages/Analytics';
-import StudyCycle from './pages/StudyCycle';
 import Planning from './pages/Planning';
 import Reviews from './pages/Reviews';
-import Jurisprudence from './pages/Jurisprudence';
+import MundoDireito from './pages/MundoDireito';
 import ActivityModal from './components/activities/ActivityModal';
 import OnboardingTutorial from './components/tutorial/OnboardingTutorial';
 
@@ -41,23 +40,21 @@ export default function App() {
   const renderPage = () => {
     switch (activeTab) {
       case 'inicio':
-        return <Dashboard />;
+        return <Dashboard onNavigateTab={setActiveTab} />;
       case 'atividades':
         return <Activities />;
       case 'materias':
         return <Subjects />;
       case 'acompanhamento':
         return <Analytics />;
-      case 'ciclo':
-        return <StudyCycle />;
       case 'planejamento':
         return <Planning />;
       case 'revisoes':
         return <Reviews />;
-      case 'jurisprudencia':
-        return <Jurisprudence />;
+      case 'mundo-direito':
+        return <MundoDireito />;
       default:
-        return <Dashboard />;
+        return <Dashboard onNavigateTab={setActiveTab} />;
     }
   };
 

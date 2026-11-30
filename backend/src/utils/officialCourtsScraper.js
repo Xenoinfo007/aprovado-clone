@@ -6,15 +6,15 @@ import {
   stripHtml,
 } from './rssHelper.js';
 
-const INSTITUTIONAL_NOISE_REGEX =
-  /\b(enfam|golpe|whatsapp|falso atendimento|conhe[cç]a os tipos de sess[aã]o|tipos de sess[aã]o|posse de|cerim[oô]nia|homenagem|semin[aá]rio|simposio|simp[oó]sio|congresso|webinar|live institucional|est[aá]gio|estagi[aá]rio|edital de concurso para|expediente|recesso forense|hor[aá]rio de funcionamento|tv justi[cç]a|r[aá]dio justi[cç]a|podcast|visita t[eé]cnica|visita institucional|memorando de entendimento|acordo de coopera[cç][aã]o|lan[cç]amento de livro|exposic[aã]o|exposi[cç][aã]o|anivers[aá]rio|completa \d+ anos|curso de forma[cç][aã]o|biblioteca do stj|museu do stf|boletim de not[ií]cias|agenda do presidente|nota de pesar|falecimento|cart[aã]o de cr[eé]dito consignado apresentadas)\b/i;
+const JUNK_OR_PROMO_REGEX =
+  /\b(enfam|golpe|whatsapp|falso atendimento|conhe[cç]a os tipos de sess[aã]o|tipos de sess[aã]o|posse de|cerim[oô]nia|homenagem|semin[aá]rio|simp[oó]sio|congresso|webinar|live institucional|est[aá]gio|estagi[aá]rio|expediente|recesso forense|hor[aá]rio de funcionamento|tv justi[cç]a|r[aá]dio justi[cç]a|podcast|visita t[eé]cnica|visita institucional|memorando de entendimento|acordo de coopera[cç][aã]o|lan[cç]amento de livro|exposi[cç][aã]o|anivers[aá]rio|completa \d+ anos|curso de forma[cç][aã]o|biblioteca do stj|museu do stf|boletim de not[ií]cias|agenda do presidente|nota de pesar|falecimento|cart[aã]o de cr[eé]dito consignado apresentadas|revis[aã]o para o concurso|revis[aã]o de v[eé]spera|reta final|edital publicado|inscri[cç][õo]es abertas|gabarito extraoficial|prova comentada|como estudar|dicas de estudo|black friday|promo[cç][aã]o|desconto|cupom|lan[cç]amento do livro|vade mecum|buscador dizer o direito|jusplay|assinatura|mentoria|simulado gratuito|aulas gratuitas)\b/i;
 
 const JUDICIAL_DECISION_SIGNAL_REGEX =
-  /\b(stf|stj|turma|se[cç][aã]o|plen[aá]rio|corte especial|ministro|relator|decidiu|decide|fixa tese|fixou tese|entendeu|julgou|julga|mant[eé]m|manteve|reforma|reformou|anula|anulou|condena|condenou|absolve|absolveu|nega|negou|concede|concedeu|reconhece|reconheceu|afasta|afastou|valida|validou|derruba|derrubou|rejeita|rejeitou|admite|admitiu|declara|declarou|inconstitucional|constitucional|repercuss[aã]o geral|tema repetitivo|tema \d+|s[úu]mula|informativo|habeas corpus|\bhc\b|\brhc\b|\bresp\b|\baresp\b|\badi\b|\badpf\b|\badc\b|\bre\b\s+\d+|recurso especial|recurso extraordin[aá]rio|agravo|embargos|pris[aã]o|pena|crime|indeniza[cç][aã]o|dano moral|tributo|icms|servidor|improbidade|alimentos|usucapi[aã]o|licita[cç][aã]o|tr[aá]fico|busca domiciliar|nulidade|prescri[cç][aã]o)\b/i;
+  /\b(stf|stj|turma|se[cç][aã]o|plen[aá]rio|corte especial|ministro|relator|decidiu|decide|fixa tese|fixou tese|entendeu|julgou|julga|mant[eé]m|manteve|reforma|reformou|anula|anulou|condena|condenou|absolve|absolveu|nega|negou|concede|concedeu|reconhece|reconheceu|afasta|afastou|valida|validou|derruba|derrubou|rejeita|rejeitou|admite|admitiu|declara|declarou|inconstitucional|constitucional|repercuss[aã]o geral|tema repetitivo|tema \d+|s[úu]mula|informativo|habeas corpus|\bhc\b|\brhc\b|\bresp\b|\baresp\b|\badi\b|\badpf\b|\badc\b|\bre\b\s+\d+|recurso especial|recurso extraordin[aá]rio|agravo|embargos|pris[aã]o|pena|crime|indeniza[cç][aã]o|dano moral|tributo|icms|servidor|improbidade|alimentos|usucapi[aã]o|licita[cç][aã]o|tr[aá]fico|busca domiciliar|nulidade|prescri[cç][aã]o|demiss[aã]o|pad|compet[eê]ncia|execu[cç][aã]o)\b/i;
 
 export function isInstitutionalNoise(title = '', summary = '') {
   const combined = `${title} ${summary}`;
-  return INSTITUTIONAL_NOISE_REGEX.test(combined);
+  return JUNK_OR_PROMO_REGEX.test(combined);
 }
 
 export function isRealJudicialDecision(title = '', summary = '') {
@@ -38,10 +38,7 @@ export const DIZER_O_DIREITO_AREA_LABELS = [
   { label: 'Direito Eleitoral', area: 'Direito Eleitoral' },
 ];
 
-/**
- * Busca robusta dos artigos e informativos comentados do Dizer o Direito (teor completo)
- */
-export async function fetchDizerODireitoPosts(maxResults = 40) {
+export async function fetchDizerODireitoPosts(maxResults = 50) {
   const attempts = [
     async () =>
       fetchBloggerJsonFeed(
@@ -53,11 +50,6 @@ export async function fetchDizerODireitoPosts(maxResults = 40) {
         `https://www.dizerodireito.com.br/feeds/posts/default?max-results=${maxResults}`,
         'Dizer o Direito'
       ),
-    async () =>
-      fetchRssFeed(
-        `https://www.dizerodireito.com.br/feeds/posts/default?alt=rss&max-results=${maxResults}`,
-        'Dizer o Direito'
-      ),
   ];
 
   let lastErr = null;
@@ -65,7 +57,7 @@ export async function fetchDizerODireitoPosts(maxResults = 40) {
     try {
       const items = await run();
       if (Array.isArray(items) && items.length > 0) {
-        return items;
+        return items.filter((p) => !isInstitutionalNoise(p.title, p.summary));
       }
     } catch (err) {
       lastErr = err;
@@ -74,18 +66,14 @@ export async function fetchDizerODireitoPosts(maxResults = 40) {
   throw lastErr || new Error('Não foi possível acessar o Dizer o Direito.');
 }
 
-/**
- * Busca decisões comentadas do Dizer o Direito separadas por TODAS as áreas do Direito
- */
 export async function fetchDizerODireitoByAllAreas(perAreaLimit = 12) {
   const allItems = [];
   const seenUrls = new Set();
 
-  // 1. Feed principal mais amplo (últimas 60 decisões/informativos)
   try {
     const mainPosts = await fetchDizerODireitoPosts(60);
     for (const post of mainPosts) {
-      if (!seenUrls.has(post.url)) {
+      if (!seenUrls.has(post.url) && isRealJudicialDecision(post.title, post.summary)) {
         seenUrls.add(post.url);
         allItems.push({ ...post, areaHint: '' });
       }
@@ -94,7 +82,6 @@ export async function fetchDizerODireitoByAllAreas(perAreaLimit = 12) {
     // Segue para busca por labels
   }
 
-  // 2. Busca em lotes por cada área do Direito no Blogger JSON do Dizer o Direito
   const batchSize = 5;
   for (let i = 0; i < DIZER_O_DIREITO_AREA_LABELS.length; i += batchSize) {
     const batch = DIZER_O_DIREITO_AREA_LABELS.slice(i, i + batchSize);
@@ -105,10 +92,10 @@ export async function fetchDizerODireitoByAllAreas(perAreaLimit = 12) {
         try {
           const posts = await fetchBloggerJsonFeed(url, 'Dizer o Direito', 11000);
           for (const post of posts) {
-            if (!seenUrls.has(post.url)) {
-              seenUrls.add(post.url);
-              allItems.push({ ...post, areaHint: area });
-            }
+            if (seenUrls.has(post.url)) continue;
+            if (!isRealJudicialDecision(post.title, post.summary)) continue;
+            seenUrls.add(post.url);
+            allItems.push({ ...post, areaHint: area });
           }
         } catch {
           // Ignora label indisponível
@@ -120,15 +107,12 @@ export async function fetchDizerODireitoByAllAreas(perAreaLimit = 12) {
   return allItems;
 }
 
-/**
- * Busca robusta do portal Migalhas
- */
 export async function fetchMigalhasPosts() {
   const urls = [
     'https://www.migalhas.com.br/rss/quentes',
     'https://www.migalhas.com.br/rss/rss.xml',
     'https://www.migalhas.com.br/rss',
-    'https://news.google.com/rss/search?q=site:migalhas.com.br&hl=pt-BR&gl=BR&ceid=BR:pt-419',
+    'https://news.google.com/rss/search?q=site:migalhas.com.br+(STF+OR+STJ)&hl=pt-BR&gl=BR&ceid=BR:pt-419',
   ];
 
   let lastErr = null;
@@ -149,9 +133,6 @@ export async function fetchMigalhasPosts() {
   throw lastErr || new Error('Não foi possível acessar o Migalhas.');
 }
 
-/**
- * Busca decisões reais recentes do STF e STJ via fontes oficiais + buscas filtradas por julgados
- */
 export async function fetchTargetedCourtDecisions() {
   const results = [];
   const seenUrls = new Set();
@@ -169,13 +150,13 @@ export async function fetchTargetedCourtDecisions() {
     },
     {
       court: 'STF',
-      sourceName: 'STF Decisões',
-      url: 'https://news.google.com/rss/search?q=site:noticias.stf.jus.br+(%22Plen%C3%A1rio%22+OR+%22Turma%22+OR+%22tese%22+OR+%22decide%22+OR+%22inconstitucional%22+OR+%22repercuss%C3%A3o+geral%22)&hl=pt-BR&gl=BR&ceid=BR:pt-419',
+      sourceName: 'STF Repercussão Geral',
+      url: 'https://news.google.com/rss/search?q=site:noticias.stf.jus.br+(%22repercuss%C3%A3o+geral%22+OR+%22fixa+tese%22+OR+%22inconstitucional%22+OR+%22Plen%C3%A1rio+decide%22+OR+%22S%C3%BAmula+Vinculante%22)&hl=pt-BR&gl=BR&ceid=BR:pt-419',
     },
     {
       court: 'STJ',
-      sourceName: 'STJ Decisões',
-      url: 'https://news.google.com/rss/search?q=site:stj.jus.br+(%22Turma%22+OR+%22Se%C3%A7%C3%A3o%22+OR+%22tema+repetitivo%22+OR+%22tese%22+OR+%22decide%22+OR+%22s%C3%BAmula%22)&hl=pt-BR&gl=BR&ceid=BR:pt-419',
+      sourceName: 'STJ Repetitivos',
+      url: 'https://news.google.com/rss/search?q=site:stj.jus.br+(%22tema+repetitivo%22+OR+%22recurso+repetitivo%22+OR+%22Corte+Especial%22+OR+%22Terceira+Se%C3%A7%C3%A3o%22+OR+%22Primeira+Se%C3%A7%C3%A3o%22+OR+%22Segunda+Se%C3%A7%C3%A3o%22+OR+%22s%C3%BAmula%22)&hl=pt-BR&gl=BR&ceid=BR:pt-419',
     },
   ];
 
@@ -185,7 +166,10 @@ export async function fetchTargetedCourtDecisions() {
         const items = await fetchRssFeed(feed.url, feed.sourceName, 10000);
         for (const item of items.slice(0, 25)) {
           const cleanTitle = item.title
-            .replace(/\s*-\s*(?:Supremo Tribunal Federal|Superior Tribunal de Justi[cç]a|STF|STJ|Not[ií]cias).*$/i, '')
+            .replace(
+              /\s*-\s*(?:Supremo Tribunal Federal|Superior Tribunal de Justi[cç]a|STF|STJ|Not[ií]cias).*$/i,
+              ''
+            )
             .trim();
           if (!isRealJudicialDecision(cleanTitle, item.summary)) continue;
           if (seenUrls.has(item.url)) continue;
@@ -207,9 +191,6 @@ export async function fetchTargetedCourtDecisions() {
   return results;
 }
 
-/**
- * Importa Súmulas Oficiais do STJ (Dados Abertos STJ + fallback Súmulas comentadas)
- */
 export async function fetchOfficialStjSumulas() {
   const sumulas = [];
   const seenNumbers = new Set();
@@ -217,7 +198,6 @@ export async function fetchOfficialStjSumulas() {
   const packageUrls = [
     'https://dadosabertos.web.stj.jus.br/api/3/action/package_search?q=sumulas&rows=8',
     'https://dadosabertos.web.stj.jus.br/api/3/action/package_show?id=sumulas',
-    'https://dadosabertos.web.stj.jus.br/api/3/action/package_show?id=sumulas-do-stj',
   ];
 
   const jsonResourceUrls = [];
@@ -248,7 +228,7 @@ export async function fetchOfficialStjSumulas() {
       }
       if (jsonResourceUrls.length > 0) break;
     } catch {
-      // Tenta próximo endpoint
+      // Próximo endpoint
     }
   }
 
@@ -266,20 +246,10 @@ export async function fetchOfficialStjSumulas() {
 
       for (const rec of records) {
         const rawNum =
-          rec.numero ??
-          rec.numSumula ??
-          rec.numeroSumula ??
-          rec.idSumula ??
-          rec.NUMERO ??
-          '';
+          rec.numero ?? rec.numSumula ?? rec.numeroSumula ?? rec.idSumula ?? rec.NUMERO ?? '';
         const num = String(rawNum).replace(/\D/g, '');
         const enunciado = stripHtml(
-          rec.enunciado ??
-            rec.texto ??
-            rec.descricao ??
-            rec.ENUNCIADO ??
-            rec.TEXTO ??
-            ''
+          rec.enunciado ?? rec.texto ?? rec.descricao ?? rec.ENUNCIADO ?? rec.TEXTO ?? ''
         );
 
         if (!num || !enunciado || seenNumbers.has(num)) continue;
@@ -288,23 +258,9 @@ export async function fetchOfficialStjSumulas() {
         const orgao = stripHtml(rec.orgaoJulgador ?? rec.orgao ?? rec.ORGAO_JULGADOR ?? '');
         const ramo = stripHtml(rec.ramoDireito ?? rec.tema ?? rec.assunto ?? rec.RAMO_DIREITO ?? '');
         const rawDate =
-          rec.dataJulgamento ??
-          rec.dataPublicacao ??
-          rec.data ??
-          rec.DATA_JULGAMENTO ??
-          '';
+          rec.dataJulgamento ?? rec.dataPublicacao ?? rec.data ?? rec.DATA_JULGAMENTO ?? '';
         const cancelada =
           Boolean(rec.cancelada) || /cancelad|revogad/i.test(String(rec.situacao || enunciado));
-
-        const fullParts = [
-          `SÚMULA Nº ${num} DO SUPERIOR TRIBUNAL DE JUSTIÇA (STJ)${cancelada ? ' [CANCELADA/SUPERADA]' : ''}`,
-          '',
-          'ENUNCIADO OFICIAL:',
-          enunciado,
-        ];
-        if (orgao) fullParts.push('', `Órgão Julgador: ${orgao}`);
-        if (rawDate) fullParts.push(`Data: ${rawDate}`);
-        if (ramo) fullParts.push(`Ramo / Tema oficial: ${ramo}`);
 
         let isoDate = new Date().toISOString();
         const brDate = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(String(rawDate));
@@ -315,10 +271,20 @@ export async function fetchOfficialStjSumulas() {
           if (!Number.isNaN(dt.getTime())) isoDate = dt.toISOString();
         }
 
+        const fullParts = [
+          `SÚMULA Nº ${num} DO SUPERIOR TRIBUNAL DE JUSTIÇA (STJ)${cancelada ? ' [CANCELADA/SUPERADA]' : ''}`,
+          '',
+          'ENUNCIADO OFICIAL:',
+          enunciado,
+        ];
+        if (orgao) fullParts.push('', `Órgão Julgador: ${orgao}`);
+        if (rawDate) fullParts.push(`Data de aprovação: ${rawDate}`);
+        if (ramo) fullParts.push(`Ramo / Tema oficial: ${ramo}`);
+
         sumulas.push({
           id: `sum-stj-${num}`,
           court: 'STJ',
-          kind: 'SUMULA',
+          kind: 'PRECEDENTE',
           sourceName: 'STJ Oficial',
           referenceCode: `Súmula ${num} STJ`,
           title: `Súmula ${num} do STJ${cancelada ? ' (Cancelada/Superada)' : ''}`,
@@ -337,39 +303,7 @@ export async function fetchOfficialStjSumulas() {
   return sumulas;
 }
 
-/**
- * Importa Súmulas comentadas pelo Dizer o Direito (STF e STJ) — fonte altamente confiável com texto completo
- */
-export async function fetchDizerODireitoSumulas(maxResults = 80) {
-  const labels = ['Súmulas', 'Súmula', 'Súmulas do STJ', 'Súmulas do STF', 'Súmula Vinculante'];
-  const collected = [];
-  const seen = new Set();
-
-  for (const label of labels) {
-    try {
-      const url = `https://www.dizerodireito.com.br/feeds/posts/default/-/${encodeURIComponent(
-        label
-      )}?alt=json&max-results=${maxResults}`;
-      const posts = await fetchBloggerJsonFeed(url, 'Dizer o Direito', 12000);
-      for (const p of posts) {
-        if (!seen.has(p.url)) {
-          seen.add(p.url);
-          collected.push(p);
-        }
-      }
-      if (collected.length >= 60) break;
-    } catch {
-      // Tenta próximo label
-    }
-  }
-
-  return collected;
-}
-
-/**
- * Importa Súmulas Vinculantes e Comuns do portal oficial do STF
- */
-export async function fetchOfficialStfSumulas() {
+export async function fetchOfficialStfSumulasVinculantes() {
   const sumulas = [];
   const seenKeys = new Set();
 
@@ -398,10 +332,13 @@ export async function fetchOfficialStfSumulas() {
           .trim();
         if (cleanBody.length < 20) continue;
 
+        const yearMatch = /\b(200[789]|201\d|202\d)\b/.exec(body);
+        const year = yearMatch ? Number(yearMatch[1]) : 2015;
+
         sumulas.push({
           id: `sum-sv-${num}`,
           court: 'STF',
-          kind: 'SUMULA',
+          kind: 'SUMULA_VINCULANTE',
           sourceName: 'STF Oficial',
           referenceCode: `Súmula Vinculante ${num}`,
           title: `Súmula Vinculante ${num} do STF`,
@@ -409,7 +346,8 @@ export async function fetchOfficialStfSumulas() {
           fullContent: `SÚMULA VINCULANTE Nº ${num} DO SUPREMO TRIBUNAL FEDERAL (STF)\n\nENUNCIADO OFICIAL:\n${cleanBody}`,
           areaHint: '',
           url: 'https://portal.stf.jus.br/textos/verTexto.asp?servico=jurisprudenciaSumulaVinculante',
-          publishedAt: new Date().toISOString(),
+          publishedAt: `${year}-06-15T12:00:00.000Z`,
+          publishedYear: year,
         });
       }
       if (sumulas.length >= 10) break;
@@ -421,9 +359,31 @@ export async function fetchOfficialStfSumulas() {
   return sumulas;
 }
 
-/**
- * Busca pautas REAIS de julgamentos futuros (filtrando notícias institucionais)
- */
+export async function fetchDizerODireitoInformativosAndSumulas(maxResults = 60) {
+  const labels = ['Informativo STF', 'Informativo STJ', 'Súmulas', 'Repercussão Geral', 'Recursos Repetitivos'];
+  const collected = [];
+  const seen = new Set();
+
+  for (const label of labels) {
+    try {
+      const url = `https://www.dizerodireito.com.br/feeds/posts/default/-/${encodeURIComponent(
+        label
+      )}?alt=json&max-results=${maxResults}`;
+      const posts = await fetchBloggerJsonFeed(url, 'Dizer o Direito', 12000);
+      for (const p of posts) {
+        if (seen.has(p.url)) continue;
+        if (isInstitutionalNoise(p.title, p.summary)) continue;
+        seen.add(p.url);
+        collected.push(p);
+      }
+    } catch {
+      // Próximo label
+    }
+  }
+
+  return collected;
+}
+
 export async function fetchUpcomingJudgments() {
   const results = [];
   const seen = new Set();
@@ -432,12 +392,12 @@ export async function fetchUpcomingJudgments() {
     {
       court: 'STF',
       sourceName: 'Pauta STF',
-      url: 'https://news.google.com/rss/search?q=site:noticias.stf.jus.br+(%22vai+julgar%22+OR+%22julga+nesta%22+OR+%22retoma+julgamento%22+OR+%22pauta+do+plen%C3%A1rio%22+OR+%22definir%C3%A1+se%22)&hl=pt-BR&gl=BR&ceid=BR:pt-419',
+      url: 'https://news.google.com/rss/search?q=site:noticias.stf.jus.br+(%22vai+julgar%22+OR+%22retoma+julgamento%22+OR+%22pauta+do+plen%C3%A1rio%22+OR+%22definir%C3%A1+se%22)&hl=pt-BR&gl=BR&ceid=BR:pt-419',
     },
     {
       court: 'STJ',
       sourceName: 'Pauta STJ',
-      url: 'https://news.google.com/rss/search?q=site:stj.jus.br+(%22vai+julgar%22+OR+%22vai+definir%22+OR+%22afeta+recurso%22+OR+%22tema+repetitivo%22+OR+%22julgar%C3%A1%22)&hl=pt-BR&gl=BR&ceid=BR:pt-419',
+      url: 'https://news.google.com/rss/search?q=site:stj.jus.br+(%22vai+julgar%22+OR+%22vai+definir%22+OR+%22afeta+recurso%22+OR+%22tema+repetitivo%22)&hl=pt-BR&gl=BR&ceid=BR:pt-419',
     },
   ];
 
@@ -447,7 +407,10 @@ export async function fetchUpcomingJudgments() {
         const items = await fetchRssFeed(q.url, q.sourceName, 10000);
         for (const item of items.slice(0, 12)) {
           const cleanTitle = item.title
-            .replace(/\s*-\s*(?:Supremo Tribunal Federal|Superior Tribunal de Justi[cç]a|STF|STJ|Not[ií]cias).*$/i, '')
+            .replace(
+              /\s*-\s*(?:Supremo Tribunal Federal|Superior Tribunal de Justi[cç]a|STF|STJ|Not[ií]cias).*$/i,
+              ''
+            )
             .trim();
           if (!isRealJudicialDecision(cleanTitle, item.summary)) continue;
           if (seen.has(item.url)) continue;

@@ -18,8 +18,7 @@ const NAV_ITEMS = [
   { id: 'materias', label: 'Matérias' },
   { id: 'revisoes', label: 'Revisões' },
   { id: 'planejamento', label: 'Planejamento' },
-  { id: 'ciclo', label: 'Ciclo de estudos' },
-  { id: 'jurisprudencia', label: 'Jurisprudência' },
+  { id: 'mundo-direito', label: 'Mundo Direito' },
   { id: 'acompanhamento', label: 'Acompanhamento' },
 ];
 

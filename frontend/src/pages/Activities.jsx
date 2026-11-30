@@ -15,6 +15,10 @@ import {
   AlertCircle,
   X,
   ChevronDown,
+  Flame,
+  Trophy,
+  TrendingUp,
+  Sparkles,
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { formatDuration, formatTimeHHMM } from '../utils/formatters';
@@ -568,12 +572,34 @@ export default function Activities() {
       const item = indexedActivities[i];
       let bucket = map[item.dateKey];
       if (!bucket) {
-        bucket = { totalSeconds: 0, count: 0, dots: [], items: [] };
+        bucket = {
+          totalSeconds: 0,
+          count: 0,
+          exercisesTotal: 0,
+          exercisesCorrect: 0,
+          dots: [],
+          subjectTotals: {},
+          items: [],
+        };
         map[item.dateKey] = bucket;
       }
       bucket.totalSeconds += item.durationSeconds;
       bucket.count += 1;
+      bucket.exercisesTotal += item.raw.exercisesTotal || 0;
+      bucket.exercisesCorrect += item.raw.exercisesCorrect || 0;
       bucket.items.push(item);
+
+      const subId = item.raw.subjectId || 'other';
+      if (!bucket.subjectTotals[subId]) {
+        bucket.subjectTotals[subId] = {
+          id: subId,
+          name: item.raw.subject?.name || 'Matéria',
+          color: item.raw.subject?.color || '#5252D4',
+          seconds: 0,
+        };
+      }
+      bucket.subjectTotals[subId].seconds += item.durationSeconds || 60;
+
       if (bucket.dots.length < 5) {
         bucket.dots.push({
           id: item.id,
@@ -582,6 +608,10 @@ export default function Activities() {
         });
       }
     }
+
+    Object.values(map).forEach((bucket) => {
+      bucket.segments = Object.values(bucket.subjectTotals).sort((a, b) => b.seconds - a.seconds);
+    });
     return map;
   }, [subTab, indexedActivities]);
 
@@ -607,18 +637,65 @@ export default function Activities() {
     return cells;
   }, [subTab, calendarDate]);
 
-  const monthTotalSeconds = useMemo(() => {
-    if (subTab !== 'calendario') return 0;
-    const prefix = `${calendarDate.getFullYear()}-${String(calendarDate.getMonth() + 1).padStart(
-      2,
-      '0'
-    )}`;
-    let sum = 0;
-    for (const [dateKey, bucket] of Object.entries(calendarSummaryByDay)) {
-      if (dateKey.startsWith(prefix)) sum += bucket.totalSeconds;
+  const monthStats = useMemo(() => {
+    if (subTab !== 'calendario') {
+      return {
+        totalSeconds: 0,
+        studiedDays: 0,
+        daysInMonth: 30,
+        avgSeconds: 0,
+        bestDayKey: null,
+        bestDaySeconds: 0,
+        currentStreak: 0,
+      };
     }
-    return sum;
+
+    const year = calendarDate.getFullYear();
+    const month = calendarDate.getMonth();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const prefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+
+    let totalSeconds = 0;
+    let studiedDays = 0;
+    let bestDayKey = null;
+    let bestDaySeconds = 0;
+
+    for (const [dateKey, bucket] of Object.entries(calendarSummaryByDay)) {
+      if (!dateKey.startsWith(prefix) || bucket.count === 0) continue;
+      totalSeconds += bucket.totalSeconds;
+      studiedDays += 1;
+      if (bucket.totalSeconds > bestDaySeconds) {
+        bestDaySeconds = bucket.totalSeconds;
+        bestDayKey = dateKey;
+      }
+    }
+
+    // Sequência global atual (dias seguidos estudados até hoje ou ontem)
+    let currentStreak = 0;
+    const cursor = new Date();
+    const keyOf = (d) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+        d.getDate()
+      ).padStart(2, '0')}`;
+    if (!calendarSummaryByDay[keyOf(cursor)]) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (calendarSummaryByDay[keyOf(cursor)]) {
+      currentStreak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    return {
+      totalSeconds,
+      studiedDays,
+      daysInMonth,
+      avgSeconds: studiedDays > 0 ? Math.round(totalSeconds / studiedDays) : 0,
+      bestDayKey,
+      bestDaySeconds,
+      currentStreak,
+    };
   }, [subTab, calendarDate, calendarSummaryByDay]);
+  const monthTotalSeconds = monthStats.totalSeconds;
 
   const todayDate = useMemo(() => new Date(), []);
   const todayKey = useMemo(() => getLocalDateKey(todayDate.toISOString()), [todayDate]);
@@ -900,10 +977,10 @@ export default function Activities() {
             </div>
           </div>
         ) : (
-          /* Aba CALENDÁRIO com bordas neutras e destaque verde apenas nos quadrados dos dias estudados */
-          <div className="space-y-6">
+          /* Aba CALENDÁRIO rica em elementos visuais — bordas neutras e verde graduado apenas nos dias estudados */
+          <div className="space-y-5">
+            {/* Barra de Navegação do Mês */}
             <div className="grid grid-cols-1 md:grid-cols-3 items-center gap-3">
-              {/* Total estudado no mês à esquerda */}
               <div className="flex items-center gap-2">
                 <span className="bg-[#E5E5FA] text-[#5252D4] text-xs font-bold px-3.5 py-1.5 rounded-full">
                   Total no mês: {formatDuration(monthTotalSeconds)}
@@ -919,7 +996,6 @@ export default function Activities() {
                 )}
               </div>
 
-              {/* Setas de avanço e volta envolvendo o nome do mês/ano no centro */}
               <div className="flex items-center justify-center gap-2">
                 <button
                   type="button"
@@ -930,7 +1006,7 @@ export default function Activities() {
                   <ChevronLeft size={18} />
                 </button>
 
-                <h2 className="min-w-[200px] text-center text-xl font-semibold text-gray-800 tracking-tight select-none">
+                <h2 className="min-w-[205px] text-center text-xl font-semibold text-gray-800 tracking-tight select-none">
                   {MONTHS_PT[calendarDate.getMonth()]} {calendarDate.getFullYear()}
                 </h2>
 
@@ -944,7 +1020,6 @@ export default function Activities() {
                 </button>
               </div>
 
-              {/* Botão Nova Atividade à direita */}
               <div className="flex items-center md:justify-end gap-2">
                 <button
                   type="button"
@@ -953,7 +1028,7 @@ export default function Activities() {
                       startedAt: new Date(`${selectedCalendarDay}T09:00:00`).toISOString(),
                     })
                   }
-                  className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-medium px-4 py-2 rounded-full flex items-center gap-1.5 shadow-sm"
+                  className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-semibold px-4 py-2 rounded-full flex items-center gap-1.5 shadow-sm"
                 >
                   <Plus size={14} />
                   Nova Atividade
@@ -961,99 +1036,250 @@ export default function Activities() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Grade Mensal limpa — verde aplicado somente nos dias estudados */}
-              <div className="lg:col-span-8 bg-white border border-gray-200 rounded-xl overflow-hidden">
-                <div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200">
-                  {WEEKDAYS.map((w) => (
-                    <div
-                      key={w}
-                      className="py-2.5 text-center text-[11px] font-bold uppercase text-gray-500"
-                    >
-                      {w}
-                    </div>
-                  ))}
+            {/* 4 Cards Visuais de Indicadores do Mês */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* Dias estudados com anel SVG */}
+              <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 flex items-center gap-3">
+                <div className="relative w-11 h-11 shrink-0 flex items-center justify-center">
+                  <svg className="w-11 h-11 -rotate-90" viewBox="0 0 36 36">
+                    <circle
+                      cx="18"
+                      cy="18"
+                      r="14"
+                      fill="none"
+                      stroke="#e2e8f0"
+                      strokeWidth="3.5"
+                    />
+                    <circle
+                      cx="18"
+                      cy="18"
+                      r="14"
+                      fill="none"
+                      stroke="#10b981"
+                      strokeWidth="3.5"
+                      strokeLinecap="round"
+                      strokeDasharray={`${Math.round(
+                        (monthStats.studiedDays / Math.max(1, monthStats.daysInMonth)) * 88
+                      )} 88`}
+                    />
+                  </svg>
+                  <span className="absolute text-[10px] font-extrabold text-emerald-700">
+                    {Math.round(
+                      (monthStats.studiedDays / Math.max(1, monthStats.daysInMonth)) * 100
+                    )}
+                    %
+                  </span>
                 </div>
-
-                <div className="grid grid-cols-7 divide-x divide-y divide-gray-200">
-                  {calendarCells.map((cell, idx) => {
-                    if (!cell) {
-                      return <div key={`empty-${idx}`} className="h-24 bg-gray-50/50" />;
-                    }
-
-                    const bucket = calendarSummaryByDay[cell.dateKey];
-                    const daySeconds = bucket?.totalSeconds || 0;
-                    const dayCount = bucket?.count || 0;
-                    const isSelected = selectedCalendarDay === cell.dateKey;
-                    const isToday = todayKey === cell.dateKey;
-
-                    return (
-                      <button
-                        key={cell.dateKey}
-                        type="button"
-                        onClick={() => {
-                          setSelectedCalendarDay(cell.dateKey);
-                          setVisibleCalendarDayCount(INITIAL_CALENDAR_DAY_BATCH);
-                        }}
-                        className={`h-24 p-2 text-left flex flex-col justify-between transition-colors ${
-                          dayCount > 0
-                            ? isSelected
-                              ? 'bg-emerald-200/80 ring-2 ring-inset ring-emerald-600'
-                              : 'bg-emerald-100/75 hover:bg-emerald-100'
-                            : isSelected
-                            ? 'bg-slate-50 ring-2 ring-inset ring-[#5252D4]'
-                            : 'bg-white hover:bg-gray-50'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between w-full">
-                          <span
-                            className={`text-xs font-semibold w-6 h-6 rounded-full flex items-center justify-center ${
-                              isToday
-                                ? 'bg-[#5252D4] text-white'
-                                : dayCount > 0
-                                ? 'text-emerald-950'
-                                : 'text-gray-700'
-                            }`}
-                          >
-                            {cell.day}
-                          </span>
-
-                          {daySeconds > 0 && (
-                            <span className="text-[10px] font-bold text-emerald-900 bg-white/85 px-1.5 py-0.5 rounded-full">
-                              {formatDuration(daySeconds)}
-                            </span>
-                          )}
-                        </div>
-
-                        {dayCount > 0 && (
-                          <div className="space-y-1 w-full overflow-hidden">
-                            <div className="flex items-center gap-1 flex-wrap">
-                              {bucket.dots.map((dot) => (
-                                <span
-                                  key={dot.id}
-                                  className="w-2 h-2 rounded-full"
-                                  style={{ backgroundColor: dot.color }}
-                                  title={dot.name}
-                                />
-                              ))}
-                            </div>
-                            <p className="text-[10px] text-emerald-900/80 font-medium truncate">
-                              {dayCount} {dayCount === 1 ? 'atividade' : 'atividades'}
-                            </p>
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-slate-500">Frequência no Mês</p>
+                  <p className="text-sm font-bold text-slate-800">
+                    {monthStats.studiedDays}{' '}
+                    <span className="text-xs font-normal text-slate-400">
+                      / {monthStats.daysInMonth} dias
+                    </span>
+                  </p>
                 </div>
               </div>
 
-              {/* Detalhes do Dia Selecionado (limpo e neutro) */}
-              <div className="lg:col-span-4 bg-gray-50/70 border border-gray-200 rounded-xl p-4 space-y-3">
-                <div className="flex items-center justify-between border-b border-gray-200 pb-3">
+              {/* Sequência Atual (Streak) */}
+              <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center shrink-0">
+                  <Flame size={18} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-slate-500">Sequência Ativa</p>
+                  <p className="text-sm font-bold text-slate-800">
+                    {monthStats.currentStreak}{' '}
+                    {monthStats.currentStreak === 1 ? 'dia seguido' : 'dias seguidos'}
+                  </p>
+                </div>
+              </div>
+
+              {/* Média por dia estudado */}
+              <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-indigo-100 text-[#5252D4] flex items-center justify-center shrink-0">
+                  <TrendingUp size={18} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-slate-500">Média / Dia Estudado</p>
+                  <p className="text-sm font-bold text-slate-800">
+                    {formatDuration(monthStats.avgSeconds)}
+                  </p>
+                </div>
+              </div>
+
+              {/* Recorde / Melhor Dia do Mês */}
+              <div className="bg-slate-50/80 border border-slate-200/80 rounded-xl p-3.5 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                  <Trophy size={18} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-slate-500">Melhor Dia do Mês</p>
+                  <p className="text-sm font-bold text-slate-800 truncate">
+                    {monthStats.bestDayKey
+                      ? `${formatDuration(monthStats.bestDaySeconds)} (${monthStats.bestDayKey.slice(8, 10)}/${monthStats.bestDayKey.slice(5, 7)})`
+                      : 'Sem registros'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Grade Mensal limpa — intensidade de verde proporcional às horas APENAS nos dias estudados */}
+              <div className="lg:col-span-8 space-y-2.5">
+                <div className="bg-white border border-gray-200 rounded-xl overflow-hidden shadow-sm">
+                  <div className="grid grid-cols-7 bg-slate-50 border-b border-gray-200">
+                    {WEEKDAYS.map((w) => (
+                      <div
+                        key={w}
+                        className="py-2.5 text-center text-[11px] font-bold uppercase tracking-wider text-slate-500"
+                      >
+                        {w}
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-7 divide-x divide-y divide-gray-200">
+                    {calendarCells.map((cell, idx) => {
+                      if (!cell) {
+                        return <div key={`empty-${idx}`} className="h-28 bg-slate-50/40" />;
+                      }
+
+                      const bucket = calendarSummaryByDay[cell.dateKey];
+                      const daySeconds = bucket?.totalSeconds || 0;
+                      const dayCount = bucket?.count || 0;
+                      const isSelected = selectedCalendarDay === cell.dateKey;
+                      const isToday = todayKey === cell.dateKey;
+                      const isBestDay = monthStats.bestDayKey === cell.dateKey && daySeconds > 0;
+
+                      // Escala visual de verde baseada na carga horária estudada no dia
+                      let studiedBgClass = 'bg-white hover:bg-slate-50';
+                      if (dayCount > 0) {
+                        if (daySeconds >= 3 * 3600) {
+                          studiedBgClass = 'bg-emerald-200/85 hover:bg-emerald-200';
+                        } else if (daySeconds >= 3600) {
+                          studiedBgClass = 'bg-emerald-100/90 hover:bg-emerald-100';
+                        } else {
+                          studiedBgClass = 'bg-emerald-50 hover:bg-emerald-100/70';
+                        }
+                      }
+
+                      const selectionRing = isSelected
+                        ? dayCount > 0
+                          ? 'ring-2 ring-inset ring-emerald-600'
+                          : 'ring-2 ring-inset ring-[#5252D4] bg-slate-50'
+                        : '';
+
+                      return (
+                        <button
+                          key={cell.dateKey}
+                          type="button"
+                          onClick={() => {
+                            setSelectedCalendarDay(cell.dateKey);
+                            setVisibleCalendarDayCount(INITIAL_CALENDAR_DAY_BATCH);
+                          }}
+                          className={`h-28 p-2 text-left flex flex-col justify-between transition-colors ${studiedBgClass} ${selectionRing}`}
+                        >
+                          <div className="flex items-center justify-between gap-1 w-full">
+                            <span
+                              className={`text-xs font-bold w-6 h-6 rounded-full flex items-center justify-center ${
+                                isToday
+                                  ? 'bg-[#5252D4] text-white shadow-sm'
+                                  : dayCount > 0
+                                  ? 'text-emerald-950'
+                                  : 'text-slate-600'
+                              }`}
+                            >
+                              {cell.day}
+                            </span>
+
+                            {daySeconds > 0 && (
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-900 bg-white/90 px-1.5 py-0.5 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
+                                {isBestDay && <Sparkles size={9} className="text-emerald-600" />}
+                                {formatDuration(daySeconds)}
+                              </span>
+                            )}
+                          </div>
+
+                          {dayCount > 0 && (
+                            <div className="space-y-1.5 w-full overflow-hidden">
+                              {/* Mini barra proporcional colorida pelas matérias estudadas no dia */}
+                              {bucket.segments?.length > 0 && (
+                                <div className="h-1.5 w-full rounded-full overflow-hidden flex bg-white/60">
+                                  {bucket.segments.map((seg) => (
+                                    <div
+                                      key={seg.id}
+                                      style={{
+                                        width: `${Math.max(
+                                          10,
+                                          Math.round(
+                                            (seg.seconds / Math.max(1, daySeconds)) * 100
+                                          )
+                                        )}%`,
+                                        backgroundColor: seg.color,
+                                      }}
+                                      title={`${seg.name}: ${formatDuration(seg.seconds)}`}
+                                    />
+                                  ))}
+                                </div>
+                              )}
+
+                              <div className="flex items-center justify-between gap-1">
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  {bucket.dots.slice(0, 4).map((dot) => (
+                                    <span
+                                      key={dot.id}
+                                      className="w-2 h-2 rounded-full ring-1 ring-white/80"
+                                      style={{ backgroundColor: dot.color }}
+                                      title={dot.name}
+                                    />
+                                  ))}
+                                </div>
+                                <span className="text-[10px] text-emerald-900/80 font-semibold">
+                                  {dayCount}x
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Legenda de Intensidade Visual */}
+                <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold">Intensidade do dia:</span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-3 h-3 rounded bg-white border border-gray-300" />
+                      Sem estudo
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-3 h-3 rounded bg-emerald-50 border border-emerald-200" />
+                      &lt; 1h
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-3 h-3 rounded bg-emerald-100 border border-emerald-300" />
+                      1h – 3h
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-3 h-3 rounded bg-emerald-200 border border-emerald-400" />
+                      3h+
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-slate-400">
+                    Barras coloridas = proporção de cada matéria no dia
+                  </span>
+                </div>
+              </div>
+
+              {/* Detalhes do Dia Selecionado */}
+              <div className="lg:col-span-4 bg-slate-50/75 border border-slate-200 rounded-xl p-4 space-y-3.5">
+                <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                   <div className="flex items-center gap-2">
                     <CalendarIcon size={16} className="text-[#5252D4]" />
-                    <h3 className="text-sm font-bold text-gray-800">
+                    <h3 className="text-sm font-bold text-slate-800">
                       {formatDateBR(selectedCalendarDay)}
                     </h3>
                   </div>
@@ -1061,6 +1287,65 @@ export default function Activities() {
                     {formatDuration(selectedDayBucket.totalSeconds)}
                   </span>
                 </div>
+
+                {/* Resumo visual das matérias e questões do dia selecionado */}
+                {selectedDayBucket.count > 0 && (
+                  <div className="bg-white border border-slate-200/80 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] text-slate-500">
+                      <span className="font-semibold">
+                        {selectedDayBucket.count}{' '}
+                        {selectedDayBucket.count === 1 ? 'sessão' : 'sessões'}
+                      </span>
+                      {selectedDayBucket.exercisesTotal > 0 && (
+                        <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                          {selectedDayBucket.exercisesCorrect}/{selectedDayBucket.exercisesTotal}{' '}
+                          questões (
+                          {Math.round(
+                            (selectedDayBucket.exercisesCorrect / selectedDayBucket.exercisesTotal) *
+                              100
+                          )}
+                          %)
+                        </span>
+                      )}
+                    </div>
+
+                    {selectedDayBucket.segments?.length > 0 && (
+                      <>
+                        <div className="h-2.5 w-full rounded-full overflow-hidden flex bg-slate-100">
+                          {selectedDayBucket.segments.map((seg) => (
+                            <div
+                              key={seg.id}
+                              style={{
+                                width: `${Math.max(
+                                  6,
+                                  Math.round(
+                                    (seg.seconds / Math.max(1, selectedDayBucket.totalSeconds)) * 100
+                                  )
+                                )}%`,
+                                backgroundColor: seg.color,
+                              }}
+                              title={`${seg.name}: ${formatDuration(seg.seconds)}`}
+                            />
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                          {selectedDayBucket.segments.map((seg) => (
+                            <span
+                              key={seg.id}
+                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-600 bg-slate-50 border border-slate-200/80 px-2 py-0.5 rounded-full"
+                            >
+                              <span
+                                className="w-2 h-2 rounded-full"
+                                style={{ backgroundColor: seg.color }}
+                              />
+                              {seg.name}
+                            </span>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
 
                 {selectedDayBucket.count === 0 ? (
                   <div className="text-center py-8 space-y-2">
@@ -1081,7 +1366,7 @@ export default function Activities() {
                   </div>
                 ) : (
                   <>
-                    <div className="divide-y divide-gray-200 max-h-[520px] overflow-y-auto pr-1">
+                    <div className="divide-y divide-slate-200 max-h-[440px] overflow-y-auto pr-1">
                       {visibleSelectedDayItems.map((item) => (
                         <CalendarSideRow
                           key={item.id}

@@ -1,6 +1,6 @@
 {
   "name": "aprovado-desktop",
-  "version": "2.8.1",
+  "version": "3.0.0",
   "description": "Gerenciador de estudos desktop com banco local e atualizações automáticas",
   "author": "Xenoinfo007",
   "main": "electron/main.cjs",
@@ -10,8 +10,7 @@
     "release": "npm run build:frontend && electron-builder --publish always"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11",
-    "pdf-parse": "1.1.1"
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "^33.0.0",

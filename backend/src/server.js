@@ -23,9 +23,16 @@ if (!process.env.DATABASE_URL) {
 const app = express();
 export const prisma = new PrismaClient();
 
-app.use(helmet({ crossOriginResourcePolicy: false }));
+// Desabilita frameguard/CSP no servidor 127.0.0.1 para permitir exibir o PDF do cronograma dentro do app
+app.use(
+  helmet({
+    crossOriginResourcePolicy: false,
+    frameguard: false,
+    contentSecurityPolicy: false,
+  })
+);
 app.use(cors());
-app.use(express.json({ limit: '25mb' }));
+app.use(express.json({ limit: '45mb' }));
 
 async function initDatabaseSchema() {
   const pragmas = [
@@ -146,16 +153,15 @@ async function initDatabaseSchema() {
       CONSTRAINT "StudyPlanItem_planId_fkey" FOREIGN KEY ("planId") REFERENCES "StudyPlan" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
       CONSTRAINT "StudyPlanItem_subjectId_fkey" FOREIGN KEY ("subjectId") REFERENCES "Subject" ("id") ON DELETE CASCADE ON UPDATE CASCADE
     );`,
-    `CREATE TABLE IF NOT EXISTS "StudyPlanDaySlot" (
+    `CREATE TABLE IF NOT EXISTS "SchedulePdf" (
       "id" TEXT NOT NULL PRIMARY KEY,
-      "planId" TEXT NOT NULL,
-      "dayOfWeek" INTEGER NOT NULL,
-      "subjectId" TEXT NOT NULL,
-      "durationSeconds" INTEGER NOT NULL DEFAULT 3600,
-      "topic" TEXT,
-      "orderIndex" INTEGER NOT NULL DEFAULT 0,
-      CONSTRAINT "StudyPlanDaySlot_planId_fkey" FOREIGN KEY ("planId") REFERENCES "StudyPlan" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
-      CONSTRAINT "StudyPlanDaySlot_subjectId_fkey" FOREIGN KEY ("subjectId") REFERENCES "Subject" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+      "userId" TEXT NOT NULL,
+      "title" TEXT NOT NULL,
+      "filename" TEXT NOT NULL,
+      "mimeType" TEXT NOT NULL DEFAULT 'application/pdf',
+      "filePath" TEXT NOT NULL,
+      "sizeBytes" INTEGER NOT NULL DEFAULT 0,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     );`,
     `CREATE TABLE IF NOT EXISTS "ArticleSource" (
       "id" TEXT NOT NULL PRIMARY KEY,
@@ -171,6 +177,8 @@ async function initDatabaseSchema() {
       "sourceName" TEXT NOT NULL,
       "title" TEXT NOT NULL,
       "summary" TEXT,
+      "fullContent" TEXT DEFAULT '',
+      "categoriesJson" TEXT DEFAULT '[]',
       "url" TEXT NOT NULL,
       "imageUrl" TEXT,
       "publishedAt" DATETIME NOT NULL,
@@ -180,13 +188,19 @@ async function initDatabaseSchema() {
       "id" TEXT NOT NULL PRIMARY KEY,
       "court" TEXT NOT NULL,
       "kind" TEXT NOT NULL DEFAULT 'DECISAO',
+      "sourceName" TEXT DEFAULT '',
       "referenceCode" TEXT,
       "area" TEXT NOT NULL,
       "topicsJson" TEXT NOT NULL DEFAULT '[]',
       "title" TEXT NOT NULL,
       "summary" TEXT,
+      "fullContent" TEXT DEFAULT '',
       "url" TEXT,
       "publishedAt" DATETIME NOT NULL,
+      "publishedYear" INTEGER DEFAULT 2026,
+      "relevance" TEXT DEFAULT 'ALTA',
+      "scheduledDate" TEXT DEFAULT '',
+      "notifyEnabled" INTEGER NOT NULL DEFAULT 0,
       "isRead" INTEGER NOT NULL DEFAULT 0,
       "notes" TEXT DEFAULT ''
     );`,
@@ -196,14 +210,14 @@ async function initDatabaseSchema() {
     `CREATE INDEX IF NOT EXISTS "idx_review_user_status" ON "Review"("userId", "status");`,
     `CREATE INDEX IF NOT EXISTS "idx_cached_article_date" ON "CachedArticle"("publishedAt" DESC);`,
     `CREATE INDEX IF NOT EXISTS "idx_juris_area_court" ON "JurisprudenceItem"("court", "area", "publishedAt" DESC);`,
-    `CREATE INDEX IF NOT EXISTS "idx_plan_slot_plan" ON "StudyPlanDaySlot"("planId", "dayOfWeek");`
+    `CREATE INDEX IF NOT EXISTS "idx_schedule_pdf_user" ON "SchedulePdf"("userId", "createdAt" DESC);`
   ];
 
   for (const sql of statements) {
     await prisma.$executeRawUnsafe(sql);
   }
 
-  // Migrações incrementais seguras para bancos locais criados em versões anteriores
+  // Migrações seguras para bancos existentes
   const alterStatements = [
     `ALTER TABLE "CachedArticle" ADD COLUMN "fullContent" TEXT DEFAULT '';`,
     `ALTER TABLE "CachedArticle" ADD COLUMN "categoriesJson" TEXT DEFAULT '[]';`,
@@ -211,6 +225,8 @@ async function initDatabaseSchema() {
     `ALTER TABLE "JurisprudenceItem" ADD COLUMN "sourceName" TEXT DEFAULT '';`,
     `ALTER TABLE "JurisprudenceItem" ADD COLUMN "scheduledDate" TEXT DEFAULT '';`,
     `ALTER TABLE "JurisprudenceItem" ADD COLUMN "notifyEnabled" INTEGER NOT NULL DEFAULT 0;`,
+    `ALTER TABLE "JurisprudenceItem" ADD COLUMN "publishedYear" INTEGER DEFAULT 2026;`,
+    `ALTER TABLE "JurisprudenceItem" ADD COLUMN "relevance" TEXT DEFAULT 'ALTA';`,
   ];
 
   for (const alterSql of alterStatements) {

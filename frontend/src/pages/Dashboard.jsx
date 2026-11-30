@@ -1,26 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   Clock,
   Timer,
-  RefreshCw,
-  ExternalLink,
-  Settings,
-  Newspaper,
-  Trash2,
-  X,
   BookOpen,
-  Calendar,
-  Sparkles,
-  FileText,
+  Flame,
+  Target,
+  CheckCircle2,
+  CalendarDays,
+  Scale,
+  ArrowRight,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useStudy } from '../context/StudyContext';
 import { formatDuration, formatTimeHHMM } from '../utils/formatters';
 import { getStudyMethodMeta } from '../utils/studyConstants';
-import ArticleReaderModal from '../components/common/ArticleReaderModal';
-import { ArticlesSkeleton } from '../components/common/SkeletonLoaders';
 
 const SHORT_DAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
@@ -44,138 +38,76 @@ function formatShortDateBR(iso) {
 
 function formatLongDateBR(dateObj) {
   return dateObj.toLocaleDateString('pt-BR', {
+    weekday: 'long',
     day: '2-digit',
     month: 'long',
     year: 'numeric',
   });
 }
 
-export default function Dashboard() {
-  const { subjects = [], activities = [], openActivityModal } = useStudy();
-
-  const [periodTab, setPeriodTab] = useState('hoje');
-
-  // Artigos Jurídicos (Dizer o Direito em destaque, Migalhas, STF, STJ, ConJur)
-  const [articles, setArticles] = useState([]);
-  const [dizerODireitoList, setDizerODireitoList] = useState([]);
-  const [sources, setSources] = useState([]);
-  const [selectedSourceId, setSelectedSourceId] = useState('');
-  const [loadingArticles, setLoadingArticles] = useState(true);
-  const [refreshingArticles, setRefreshingArticles] = useState(false);
-  const [showSourcesModal, setShowSourcesModal] = useState(false);
-
-  // Modal de leitura integral no próprio app
-  const [previewArticle, setPreviewArticle] = useState(null);
-  const [loadingFullArticle, setLoadingFullArticle] = useState(false);
-
-  const [newSourceName, setNewSourceName] = useState('');
-  const [newSourceUrl, setNewSourceUrl] = useState('');
-  const [addingSource, setAddingSource] = useState(false);
-
-  const fetchArticles = useCallback(async (sourceId = '') => {
-    try {
-      const { data } = await api.get('/articles', {
-        params: { sourceId: sourceId || undefined, limit: 40 },
-      });
-      setArticles(Array.isArray(data.articles) ? data.articles : []);
-      setDizerODireitoList(Array.isArray(data.dizerODireito) ? data.dizerODireito : []);
-      setSources(Array.isArray(data.sources) ? data.sources : []);
-    } catch (err) {
-      console.error('Erro ao buscar artigos:', err);
-    } finally {
-      setLoadingArticles(false);
-    }
-  }, []);
+export default function Dashboard({ onNavigateTab }) {
+  const { activities = [], openActivityModal } = useStudy();
+  const [periodTab, setPeriodTab] = useState('semana'); // 'hoje' | 'semana' | 'mes'
+  const [pendingReviews, setPendingReviews] = useState(0);
 
   useEffect(() => {
-    fetchArticles(selectedSourceId);
-  }, [fetchArticles, selectedSourceId]);
+    api
+      .get('/reviews')
+      .then(({ data }) => {
+        if (Array.isArray(data)) {
+          setPendingReviews(data.filter((r) => r.status === 'PENDENTE').length);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
-  const handleRefreshArticles = async () => {
-    if (refreshingArticles) return;
-    setRefreshingArticles(true);
-    try {
-      await api.post('/articles/refresh');
-      await fetchArticles(selectedSourceId);
-    } catch (err) {
-      alert(err.response?.data?.error || 'Não foi possível atualizar os feeds agora.');
-    } finally {
-      setRefreshingArticles(false);
-    }
-  };
+  // Métricas rápidas do topo (Hoje, Semana, Questões, Sequência)
+  const kpis = useMemo(() => {
+    const now = new Date();
+    const todayKey = getLocalDateKey(now.toISOString());
 
-  const handleOpenArticleReader = async (art) => {
-    setPreviewArticle(art);
-    if (art.fullContent && art.fullContent.length >= 260) {
-      return;
-    }
+    const startOfWeek = new Date(now);
+    const wd = startOfWeek.getDay();
+    startOfWeek.setDate(startOfWeek.getDate() - (wd === 0 ? 6 : wd - 1));
+    startOfWeek.setHours(0, 0, 0, 0);
 
-    setLoadingFullArticle(true);
-    try {
-      const { data } = await api.get(`/articles/${art.id}/content`);
-      setPreviewArticle(data);
-      setArticles((prev) => prev.map((a) => (a.id === data.id ? data : a)));
-      setDizerODireitoList((prev) => prev.map((a) => (a.id === data.id ? data : a)));
-    } catch {
-      // Mantém resumo
-    } finally {
-      setLoadingFullArticle(false);
-    }
-  };
+    let todaySec = 0;
+    let weekSec = 0;
+    let weekQuestions = 0;
+    let weekCorrect = 0;
+    const studiedDaysSet = new Set();
 
-  const handleAddSource = async (e) => {
-    e.preventDefault();
-    if (!newSourceName.trim() || !newSourceUrl.trim() || addingSource) return;
-    setAddingSource(true);
-    try {
-      await api.post('/articles/sources', {
-        name: newSourceName.trim(),
-        url: newSourceUrl.trim(),
-      });
-      setNewSourceName('');
-      setNewSourceUrl('');
-      await fetchArticles(selectedSourceId);
-    } catch (err) {
-      alert(err.response?.data?.error || 'Erro ao adicionar site RSS.');
-    } finally {
-      setAddingSource(false);
-    }
-  };
+    activities.forEach((act) => {
+      const dt = new Date(act.startedAt);
+      if (Number.isNaN(dt.getTime())) return;
+      const key = getLocalDateKey(act.startedAt);
+      if ((act.durationSeconds || 0) > 0) studiedDaysSet.add(key);
 
-  const handleToggleSource = async (src) => {
-    try {
-      await api.patch(`/articles/sources/${src.id}`, { enabled: !src.enabled });
-      await fetchArticles(selectedSourceId);
-    } catch {
-      alert('Erro ao alterar fonte.');
-    }
-  };
-
-  const handleDeleteSource = async (src) => {
-    if (!window.confirm(`Remover a fonte "${src.name}"?`)) return;
-    try {
-      await api.delete(`/articles/sources/${src.id}`);
-      if (selectedSourceId === src.id) setSelectedSourceId('');
-      await fetchArticles('');
-    } catch {
-      alert('Erro ao excluir fonte.');
-    }
-  };
-
-  const handleLogArticleStudy = (art) => {
-    const matchedSub =
-      subjects.find((s) =>
-        /jurisprud|direito|constitucional|penal|administrativo|atualidad/i.test(s.name)
-      ) || subjects[0];
-    setPreviewArticle(null);
-    openActivityModal(null, {
-      subjectId: matchedSub?.id || '',
-      studyType: 'JURISPRUDENCIA',
-      notes: `[${art.sourceName}] ${art.title}\n${(art.summary || '').slice(0, 260)}`,
+      if (key === todayKey) todaySec += act.durationSeconds || 0;
+      if (dt >= startOfWeek) {
+        weekSec += act.durationSeconds || 0;
+        weekQuestions += act.exercisesTotal || 0;
+        weekCorrect += act.exercisesCorrect || 0;
+      }
     });
-  };
 
-  // Últimos 7 dias
+    // Sequência atual (dias consecutivos estudados até hoje ou ontem)
+    let streak = 0;
+    const cursor = new Date(now);
+    if (!studiedDaysSet.has(getLocalDateKey(cursor.toISOString()))) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (studiedDaysSet.has(getLocalDateKey(cursor.toISOString()))) {
+      streak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    const accuracy = weekQuestions > 0 ? Math.round((weekCorrect / weekQuestions) * 100) : null;
+
+    return { todaySec, weekSec, weekQuestions, weekCorrect, accuracy, streak };
+  }, [activities]);
+
+  // Últimos 7 dias (gráfico de barras)
   const last7Days = useMemo(() => {
     const now = new Date();
     const days = [];
@@ -211,7 +143,7 @@ export default function Dashboard() {
     });
   }, [activities]);
 
-  // Matérias mais estudadas
+  // Matérias mais estudadas (Hoje / Semana / Mês)
   const topSubjects = useMemo(() => {
     const now = new Date();
     const todayKey = getLocalDateKey(now.toISOString());
@@ -242,470 +174,284 @@ export default function Dashboard() {
       totals.set(act.subjectId, cur);
     });
 
-    return Array.from(totals.values())
-      .sort((a, b) => b.seconds - a.seconds)
-      .slice(0, 15);
+    const arr = Array.from(totals.values()).sort((a, b) => b.seconds - a.seconds);
+    const maxSec = Math.max(1, arr[0]?.seconds || 1);
+    return arr.slice(0, 12).map((item) => ({
+      ...item,
+      pct: Math.round((item.seconds / maxSec) * 100),
+    }));
   }, [activities, periodTab]);
 
+  // Atividades recentes
   const recentActivities = useMemo(() => {
     return [...activities]
       .sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt))
-      .slice(0, 15);
+      .slice(0, 16);
   }, [activities]);
 
   const todayDisplay = useMemo(() => formatLongDateBR(new Date()), []);
 
-  // Destaque prioritário para o Dizer o Direito quando está em "Todos" ou na própria aba Dizer o Direito
-  const dizerFeatured = dizerODireitoList[0] || null;
-  const displayedArticles = useMemo(() => {
-    if (selectedSourceId) return articles.slice(0, 15);
-    if (!dizerFeatured) return articles.slice(0, 12);
-    return articles.filter((a) => a.id !== dizerFeatured.id).slice(0, 10);
-  }, [articles, selectedSourceId, dizerFeatured]);
-
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      {/* Coluna Esquerda: Últimos 7 dias + Matérias mais estudadas */}
-      <div className="lg:col-span-3 space-y-5">
-        <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
-          <h3 className="text-sm font-semibold text-gray-700">Últimos 7 dias</h3>
-
-          <div className="h-36 flex items-end justify-between gap-1.5 pt-3 border-b border-gray-100 pb-2">
-            {last7Days.map((day) => (
-              <div key={day.key} className="flex-1 flex flex-col items-center gap-1 h-full justify-end">
-                <div
-                  className="w-full max-w-[26px] rounded-t-md bg-gradient-to-t from-[#5252D4] to-indigo-400 transition-all"
-                  style={{
-                    height: `${Math.max(day.seconds > 0 ? 8 : 2, day.percent)}%`,
-                    opacity: day.seconds > 0 ? 1 : 0.25,
-                  }}
-                  title={`${day.label} (${day.dayNum}): ${formatDuration(day.seconds)}`}
-                />
-                <span className="text-[10px] font-medium text-gray-500">{day.label}</span>
-              </div>
-            ))}
+    <div className="space-y-5">
+      {/* Faixa de Resumo Rápido (4 KPI Cards limpos) */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="pro-card-hover bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-[#5252D4] flex items-center justify-center shrink-0">
+            <Clock size={18} />
           </div>
-        </section>
-
-        <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
-          <h3 className="text-sm font-semibold text-gray-700">Matérias mais estudadas</h3>
-
-          <div className="grid grid-cols-3 gap-1 bg-gray-100 p-1 rounded-full">
-            {[
-              { id: 'hoje', label: 'Hoje' },
-              { id: 'semana', label: 'Semana' },
-              { id: 'mes', label: 'Mês' },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setPeriodTab(t.id)}
-                className={`py-1 text-[11px] font-semibold rounded-full transition-colors ${
-                  periodTab === t.id
-                    ? 'bg-[#5252D4] text-white shadow-sm'
-                    : 'text-gray-600 hover:text-gray-900'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          {topSubjects.length === 0 ? (
-            <p className="text-xs text-gray-400 text-center py-6">
-              Nenhum estudo registrado neste período.
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold text-slate-500">Estudado Hoje</p>
+            <p className="text-lg font-bold text-slate-900 truncate">
+              {formatDuration(kpis.todaySec)}
             </p>
-          ) : (
-            <ul className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
-              {topSubjects.map((sub) => (
-                <li key={sub.id} className="flex items-center justify-between gap-2 text-xs">
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: sub.color }}
-                    />
-                    <span className="text-gray-700 font-medium truncate">{sub.name}</span>
-                  </span>
-                  <span className="text-gray-500 font-semibold shrink-0">
-                    {formatDuration(sub.seconds)}
-                  </span>
-                </li>
+          </div>
+        </div>
+
+        <div className="pro-card-hover bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <CalendarDays size={18} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold text-slate-500">Esta Semana</p>
+            <p className="text-lg font-bold text-slate-900 truncate">
+              {formatDuration(kpis.weekSec)}
+            </p>
+          </div>
+        </div>
+
+        <div className="pro-card-hover bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
+            <Flame size={18} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold text-slate-500">Sequência Atual</p>
+            <p className="text-lg font-bold text-slate-900 truncate">
+              {kpis.streak} {kpis.streak === 1 ? 'dia' : 'dias'}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab?.(pendingReviews > 0 ? 'revisoes' : 'mundo-direito')}
+          className="pro-card-hover text-left bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex items-center gap-3.5"
+        >
+          <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+            {pendingReviews > 0 ? <Target size={18} /> : <Scale size={18} />}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[11px] font-semibold text-slate-500">
+              {pendingReviews > 0 ? 'Revisões Pendentes' : 'Acerto na Semana'}
+            </p>
+            <p className="text-lg font-bold text-slate-900 truncate">
+              {pendingReviews > 0
+                ? `${pendingReviews} pendente(s)`
+                : kpis.accuracy !== null
+                ? `${kpis.accuracy}% (${kpis.weekCorrect}/${kpis.weekQuestions})`
+                : 'Mundo Direito →'}
+            </p>
+          </div>
+        </button>
+      </div>
+
+      {/* Grade Principal Equilibrada em 2 Colunas (4 + 8) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Coluna Esquerda: Últimos 7 dias + Matérias mais estudadas */}
+        <div className="lg:col-span-4 space-y-5">
+          <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-gray-700">Últimos 7 dias</h3>
+              <button
+                type="button"
+                onClick={() => onNavigateTab?.('acompanhamento')}
+                className="text-[11px] font-semibold text-[#5252D4] hover:underline flex items-center gap-0.5"
+              >
+                Ver gráficos 3D <ArrowRight size={11} />
+              </button>
+            </div>
+
+            <div className="h-40 flex items-end justify-between gap-2 pt-3 border-b border-gray-100 pb-2">
+              {last7Days.map((day) => (
+                <div
+                  key={day.key}
+                  className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group"
+                >
+                  {day.seconds > 0 && (
+                    <span className="text-[9px] font-bold text-[#5252D4] opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+                      {formatDuration(day.seconds)}
+                    </span>
+                  )}
+                  <div
+                    className="w-full max-w-[30px] rounded-t-lg bg-gradient-to-t from-[#5252D4] to-indigo-400 transition-all shadow-sm"
+                    style={{
+                      height: `${Math.max(day.seconds > 0 ? 10 : 3, day.percent)}%`,
+                      opacity: day.seconds > 0 ? 1 : 0.22,
+                    }}
+                    title={`${day.label} (${day.dayNum}): ${formatDuration(day.seconds)}`}
+                  />
+                  <span className="text-[10px] font-semibold text-gray-500">{day.label}</span>
+                </div>
               ))}
-            </ul>
+            </div>
+          </section>
+
+          <section className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-3.5">
+            <h3 className="text-sm font-semibold text-gray-700">Matérias mais estudadas</h3>
+
+            <div className="grid grid-cols-3 gap-1 bg-gray-100 p-1 rounded-full">
+              {[
+                { id: 'hoje', label: 'Hoje' },
+                { id: 'semana', label: 'Semana' },
+                { id: 'mes', label: 'Mês' },
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setPeriodTab(t.id)}
+                  className={`py-1 text-[11px] font-semibold rounded-full transition-colors ${
+                    periodTab === t.id
+                      ? 'bg-[#5252D4] text-white shadow-sm'
+                      : 'text-gray-600 hover:text-gray-900'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {topSubjects.length === 0 ? (
+              <p className="text-xs text-gray-400 text-center py-6">
+                Nenhum estudo registrado neste período.
+              </p>
+            ) : (
+              <ul className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+                {topSubjects.map((sub) => (
+                  <li key={sub.id} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: sub.color }}
+                        />
+                        <span className="text-gray-700 font-semibold truncate">{sub.name}</span>
+                      </span>
+                      <span className="text-gray-600 font-bold shrink-0">
+                        {formatDuration(sub.seconds)}
+                      </span>
+                    </div>
+                    <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full rounded-full progress-bar-fill"
+                        style={{ width: `${sub.pct}%`, backgroundColor: sub.color }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+
+        {/* Coluna Direita (ampla): Atividades recentes */}
+        <section className="lg:col-span-8 bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3.5">
+            <div>
+              <h3 className="text-base font-semibold text-gray-800">Atividades recentes</h3>
+              <p className="text-xs text-gray-400 capitalize">{todayDisplay}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigateTab?.('atividades')}
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3.5 py-1.5 rounded-full"
+              >
+                Abrir Calendário
+              </button>
+              <button
+                type="button"
+                onClick={() => openActivityModal()}
+                className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-semibold px-4 py-1.5 rounded-full flex items-center gap-1 shadow-sm"
+              >
+                <Plus size={13} />
+                Nova Atividade
+              </button>
+            </div>
+          </div>
+
+          {recentActivities.length === 0 ? (
+            <div className="text-center py-16 space-y-2.5">
+              <BookOpen size={32} className="mx-auto text-gray-300" />
+              <p className="text-sm text-gray-500">Nenhuma atividade registrada ainda.</p>
+              <p className="text-xs text-gray-400">
+                Use o cronômetro na barra inferior ou clique em <strong>+ Nova Atividade</strong>.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-100">
+              {recentActivities.map((act) => {
+                const typeMeta = getStudyMethodMeta(act.studyType);
+                const TypeIcon = typeMeta.icon;
+                return (
+                  <div
+                    key={act.id}
+                    onClick={() => openActivityModal(act)}
+                    className="activity-card-anim py-3 px-2.5 -mx-2 rounded-xl cursor-pointer hover:bg-slate-50"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0"
+                          style={{ backgroundColor: act.subject?.color || '#5252D4' }}
+                        />
+                        <span className="text-sm font-bold text-gray-800 truncate">
+                          {act.subject?.name || 'Matéria'}
+                        </span>
+                        {act.content?.title && (
+                          <span className="text-xs text-gray-500 truncate">
+                            • {act.content.title}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-3 text-xs text-gray-500 shrink-0">
+                        {act.exercisesTotal > 0 && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                            <CheckCircle2 size={11} />
+                            {act.exercisesCorrect}/{act.exercisesTotal}
+                          </span>
+                        )}
+                        <span className="text-[11px] text-gray-400">
+                          {formatShortDateBR(act.startedAt)}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Clock size={12} className="text-gray-400" />
+                          {formatTimeHHMM(act.startedAt)}
+                        </span>
+                        <span className="flex items-center gap-1 font-bold text-gray-700">
+                          <Timer size={12} className="text-gray-400" />
+                          {formatDuration(act.durationSeconds)}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${typeMeta.badge}`}
+                        >
+                          <TypeIcon size={11} />
+                          <span className="hidden sm:inline">{typeMeta.label}</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    {act.notes && (
+                      <p className="text-xs italic text-gray-500 mt-1.5 pl-5 line-clamp-2 leading-relaxed">
+                        {act.notes}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           )}
         </section>
       </div>
-
-      {/* Coluna Central: Atividades recentes */}
-      <section className="lg:col-span-5 bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-3">
-          <div>
-            <h3 className="text-base font-semibold text-gray-700">Atividades recentes</h3>
-            <p className="text-[11px] text-gray-400">Hoje, {todayDisplay}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => openActivityModal()}
-            className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-semibold px-3.5 py-1.5 rounded-full flex items-center gap-1 shadow-sm"
-          >
-            <Plus size={13} />
-            Nova
-          </button>
-        </div>
-
-        {recentActivities.length === 0 ? (
-          <div className="text-center py-12 space-y-2">
-            <BookOpen size={28} className="mx-auto text-gray-300" />
-            <p className="text-xs text-gray-500">Nenhuma atividade registrada ainda.</p>
-            <p className="text-[11px] text-gray-400">
-              Use o cronômetro na barra inferior ou clique em <strong>+ Nova</strong>.
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y divide-gray-100">
-            {recentActivities.map((act) => {
-              const typeMeta = getStudyMethodMeta(act.studyType);
-              const TypeIcon = typeMeta.icon;
-              return (
-                <div
-                  key={act.id}
-                  onClick={() => openActivityModal(act)}
-                  className="py-3 px-2 -mx-2 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: act.subject?.color || '#5252D4' }}
-                      />
-                      <span className="text-xs font-bold text-gray-800 truncate">
-                        {act.subject?.name || 'Matéria'}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2.5 text-[11px] text-gray-500 shrink-0">
-                      <span className="text-[10px] text-gray-400">
-                        {formatShortDateBR(act.startedAt)}
-                      </span>
-                      <span className="flex items-center gap-0.5">
-                        <Clock size={11} className="text-gray-400" />
-                        {formatTimeHHMM(act.startedAt)}
-                      </span>
-                      <span className="flex items-center gap-0.5 font-semibold text-gray-700">
-                        <Timer size={11} className="text-gray-400" />
-                        {formatDuration(act.durationSeconds)}
-                      </span>
-                      <span title={typeMeta.label}>
-                        <TypeIcon size={12} className="text-gray-500" />
-                      </span>
-                    </div>
-                  </div>
-
-                  {act.content?.title && (
-                    <p className="text-[11px] text-gray-600 mt-0.5 truncate">{act.content.title}</p>
-                  )}
-                  {act.notes && (
-                    <p className="text-[11px] italic text-gray-500 mt-1 line-clamp-2">
-                      {act.notes}
-                    </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Coluna Direita: Artigos e Decisões Jurídicas (Atenção especial ao Dizer o Direito + Migalhas) */}
-      <section className="lg:col-span-4 bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-3">
-          <div className="flex items-center gap-2">
-            <Newspaper size={16} className="text-[#5252D4]" />
-            <h3 className="text-base font-semibold text-gray-700">Artigos e Decisões</h3>
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={refreshingArticles}
-              onClick={handleRefreshArticles}
-              className="p-1.5 rounded-full text-gray-500 hover:text-[#5252D4] hover:bg-indigo-50 disabled:opacity-50"
-              title="Atualizar Dizer o Direito, Migalhas e portais agora"
-            >
-              <RefreshCw size={14} className={refreshingArticles ? 'animate-spin' : ''} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowSourcesModal(true)}
-              className="p-1.5 rounded-full text-gray-500 hover:text-[#5252D4] hover:bg-indigo-50"
-              title="Gerenciar fontes RSS"
-            >
-              <Settings size={14} />
-            </button>
-          </div>
-        </div>
-
-        {/* Filtros por fonte (Dizer o Direito e Migalhas no topo) */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={() => setSelectedSourceId('')}
-            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
-              selectedSourceId === ''
-                ? 'bg-slate-900 text-white'
-                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-            }`}
-          >
-            Todos
-          </button>
-          {sources
-            .filter((s) => s.enabled)
-            .map((src) => {
-              const isDod = src.id === 'src-dizerodireito';
-              const active = selectedSourceId === src.id;
-              return (
-                <button
-                  key={src.id}
-                  type="button"
-                  onClick={() => setSelectedSourceId(src.id)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors inline-flex items-center gap-1 ${
-                    active
-                      ? 'bg-[#5252D4] text-white'
-                      : isDod
-                      ? 'bg-indigo-50 text-[#5252D4] border border-indigo-200 hover:bg-indigo-100'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                  }`}
-                >
-                  {isDod && <Sparkles size={10} />}
-                  {src.name}
-                  {src.count > 0 && <span className="opacity-70 text-[10px]">({src.count})</span>}
-                </button>
-              );
-            })}
-        </div>
-
-        {loadingArticles ? (
-          <ArticlesSkeleton />
-        ) : !dizerFeatured && displayedArticles.length === 0 ? (
-          <div className="text-center py-8 space-y-2 border border-dashed border-gray-200 rounded-xl p-4">
-            <p className="text-xs text-gray-500">
-              Nenhum artigo em cache ainda. Clique abaixo para sincronizar.
-            </p>
-            <button
-              type="button"
-              onClick={handleRefreshArticles}
-              className="bg-[#5252D4] text-white text-xs font-semibold px-4 py-1.5 rounded-full"
-            >
-              Atualizar agora
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {/* Bloco Especial de Destaque: Dizer o Direito */}
-            {dizerFeatured && (!selectedSourceId || selectedSourceId === 'src-dizerodireito') && (
-              <div className="bg-gradient-to-br from-indigo-50 to-purple-50 border border-indigo-200 rounded-xl p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
-                  <span className="bg-gradient-to-r from-[#5252D4] to-[#7C3AED] text-white px-2.5 py-0.5 rounded-full inline-flex items-center gap-1">
-                    <Sparkles size={10} />
-                    Dizer o Direito • Destaque
-                  </span>
-                  <span className="text-indigo-700/70 flex items-center gap-1">
-                    <Calendar size={10} />
-                    {formatShortDateBR(dizerFeatured.publishedAt)}
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleOpenArticleReader(dizerFeatured)}
-                  className="text-left text-sm font-bold text-indigo-950 hover:text-[#5252D4] leading-snug"
-                >
-                  {dizerFeatured.title}
-                </button>
-
-                {dizerFeatured.summary && (
-                  <p className="text-xs text-slate-700 line-clamp-3 leading-relaxed">
-                    {dizerFeatured.summary}
-                  </p>
-                )}
-
-                {dizerFeatured.categories?.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {dizerFeatured.categories.slice(0, 3).map((cat) => (
-                      <span
-                        key={cat}
-                        className="text-[10px] font-semibold bg-white/80 text-indigo-700 border border-indigo-200/70 px-2 py-0.5 rounded-full"
-                      >
-                        {cat}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenArticleReader(dizerFeatured)}
-                    className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-[11px] font-semibold px-3.5 py-1 rounded-full inline-flex items-center gap-1 shadow-sm"
-                  >
-                    <FileText size={11} />
-                    Ler completo no app
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedSourceId('src-dizerodireito')}
-                    className="text-[11px] font-semibold text-[#5252D4] hover:underline"
-                  >
-                    Ver todos ({dizerODireitoList.length})
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Demais artigos (Migalhas, Dizer o Direito, STJ, STF, ConJur) */}
-            <div className="divide-y divide-gray-100 max-h-[410px] overflow-y-auto pr-1">
-              {displayedArticles.map((art) => (
-                <div key={art.id} className="py-2.5 space-y-1">
-                  <div className="flex items-center justify-between gap-2 text-[10px]">
-                    <span
-                      className={`font-bold ${
-                        art.sourceId === 'src-dizerodireito'
-                          ? 'text-purple-700'
-                          : art.sourceId === 'src-migalhas'
-                          ? 'text-rose-700'
-                          : 'text-[#5252D4]'
-                      }`}
-                    >
-                      {art.sourceName}
-                    </span>
-                    <span className="text-gray-400">{formatShortDateBR(art.publishedAt)}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenArticleReader(art)}
-                    className="text-left block w-full text-xs font-semibold text-gray-700 hover:text-[#5252D4] leading-snug"
-                  >
-                    {art.title}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Leitor Editorial Profissional (estilo Dizer o Direito, via Portal) */}
-      <ArticleReaderModal
-        isOpen={Boolean(previewArticle)}
-        onClose={() => setPreviewArticle(null)}
-        title={previewArticle?.title || ''}
-        sourceName={previewArticle?.sourceName || ''}
-        publishedAt={previewArticle?.publishedAt}
-        topics={previewArticle?.categories || []}
-        content={previewArticle?.fullContent || previewArticle?.summary || ''}
-        loading={loadingFullArticle}
-        loadingText="Carregando texto completo para leitura..."
-        url={previewArticle?.url || ''}
-        onRegisterStudy={previewArticle ? () => handleLogArticleStudy(previewArticle) : undefined}
-      />
-
-      {/* Modal de Gerenciamento de Fontes RSS (via Portal) */}
-      {showSourcesModal &&
-        createPortal(
-          <div
-            className="modal-backdrop fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-[3px] flex items-center justify-center p-4"
-            onMouseDown={(e) => {
-              if (e.target === e.currentTarget) setShowSourcesModal(false);
-            }}
-          >
-            <div className="modal-panel reader-modal-shadow bg-white rounded-2xl w-full max-w-lg overflow-hidden border border-slate-200">
-              <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
-                <div>
-                  <h3 className="text-base font-semibold text-gray-800">
-                    Fontes de Artigos e Decisões
-                  </h3>
-                  <p className="text-xs text-gray-400">
-                    Ative, desative ou adicione qualquer portal jurídico via link RSS.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowSourcesModal(false)}
-                  className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
-                <div className="space-y-2">
-                  {sources.map((src) => (
-                    <div
-                      key={src.id}
-                      className="flex items-center justify-between gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg"
-                    >
-                      <label className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1">
-                        <input
-                          type="checkbox"
-                          checked={src.enabled}
-                          onChange={() => handleToggleSource(src)}
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-gray-800 truncate">
-                            {src.name}{' '}
-                            <span className="text-[10px] font-normal text-gray-400">
-                              ({src.count || 0} salvos)
-                            </span>
-                          </p>
-                          <p className="text-[10px] text-gray-400 truncate">{src.url}</p>
-                        </div>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteSource(src)}
-                        className="text-gray-400 hover:text-[#CC2947] p-1"
-                        title="Remover fonte"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <form
-                  onSubmit={handleAddSource}
-                  className="bg-indigo-50/60 border border-indigo-200/80 rounded-xl p-3.5 space-y-2.5"
-                >
-                  <p className="text-xs font-bold text-[#5252D4]">Adicionar outro site (RSS)</p>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Nome do portal (ex.: JOTA, Informativo...)"
-                    value={newSourceName}
-                    onChange={(e) => setNewSourceName(e.target.value)}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white"
-                  />
-                  <input
-                    type="url"
-                    required
-                    placeholder="URL do feed RSS (ex.: https://...)"
-                    value={newSourceUrl}
-                    onChange={(e) => setNewSourceUrl(e.target.value)}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white"
-                  />
-                  <button
-                    type="submit"
-                    disabled={addingSource}
-                    className="bg-[#5252D4] hover:bg-[#4343B8] disabled:opacity-60 text-white text-xs font-semibold px-4 py-1.5 rounded-full"
-                  >
-                    {addingSource ? 'Adicionando...' : '+ Adicionar Fonte'}
-                  </button>
-                </form>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
     </div>
   );
 }

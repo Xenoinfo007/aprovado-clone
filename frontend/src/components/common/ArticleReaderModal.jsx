@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ReaderSkeleton } from './SkeletonLoaders';
 import {
   X,
   ZoomIn,
@@ -9,12 +8,12 @@ import {
   BookOpen,
   CheckCircle2,
   Circle,
-  RefreshCw,
   StickyNote,
   Save,
   Type,
   Sparkles,
 } from 'lucide-react';
+import { ReaderSkeleton } from './SkeletonLoaders';
 
 function formatEditorialDate(iso) {
   if (!iso) return '';
@@ -28,34 +27,68 @@ function formatEditorialDate(iso) {
   });
 }
 
-function classifyParagraph(line) {
-  const trimmed = line.trim();
-  if (!trimmed) return { type: 'empty', text: '' };
+const NOISE_BLOCK_REGEX =
+  /^(?:baixar vers[aã]o completa:?|baixar vers[aã]o resumida:?|confira abaixo o [ií]ndice\.?\s*bons estudos\.?|bons estudos\.?|comentado|þ|b|p|\*)$/i;
 
-  if (trimmed.startsWith('• ') || trimmed.startsWith('- ')) {
-    return { type: 'bullet', text: trimmed.slice(2).trim() };
+function normalizeReaderBlocks(rawText) {
+  const cleaned = String(rawText || '')
+    .replace(/[\u00FE\uF000-\uF8FF\u200B\uFEFF]/g, '')
+    .replace(/\r/g, '\n')
+    .trim();
+
+  if (!cleaned) return [];
+
+  const lines = cleaned
+    .split(/\n+/)
+    .map((l) => l.replace(/[ \t\u00A0]+/g, ' ').trim())
+    .filter((l) => l.length > 0 && !NOISE_BLOCK_REGEX.test(l));
+
+  // Une eventuais fragmentos quebrados no meio da frase
+  const paragraphs = [];
+  for (const line of lines) {
+    if (paragraphs.length > 0) {
+      const prev = paragraphs[paragraphs.length - 1];
+      const prevUpper = /^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ]{2,22}$/.test(prev);
+      const currUpper = /^[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ\s/-]{2,36}$/.test(line);
+      if (prevUpper && currUpper && prev.length + line.length <= 48) {
+        paragraphs[paragraphs.length - 1] = `${prev} ${line}`;
+        continue;
+      }
+
+      const prevEndsSentence = /[.!?;:»”")]\s*$/.test(prev);
+      const currStartsBullet = line.startsWith('• ') || line.startsWith('§ ');
+      const currStartsLower = /^[a-záàâãéêíóôõúç0-9(,;]/.test(line);
+      if (!prevEndsSentence && !currStartsBullet && currStartsLower) {
+        paragraphs[paragraphs.length - 1] = `${prev} ${line}`;
+        continue;
+      }
+    }
+    paragraphs.push(line);
   }
 
-  // Cabeçalhos / subtítulos editoriais típicos do Dizer o Direito e decisões oficiais
-  if (
-    /^(?:ENUNCIADO OFICIAL|TESE FIXADA|RESUMO|EM RESUMO|CONCLUS[ÃA]O|S[ÚU]MULA(?:\s+VINCULANTE)?\s+N[º°.]?\s*\d+|PROCESSO EM PAUTA|DECIS[ÃA]O|ENTENDIMENTO DO (?:STF|STJ)|COMO O ASSUNTO|O QUE DECIDIU)/i.test(
-      trimmed
-    ) ||
-    (trimmed.length <= 95 &&
-      (trimmed.endsWith(':') || trimmed.endsWith('?')) &&
-      !/^https?:\/\//i.test(trimmed))
-  ) {
-    return { type: 'subheading', text: trimmed };
-  }
-
-  if (
-    /^(?:Tese:|Enunciado:|Ementa:|Súmula\s+\d+|Informativo\s+\d+)/i.test(trimmed) ||
-    (trimmed.startsWith('"') && trimmed.endsWith('"') && trimmed.length >= 60)
-  ) {
-    return { type: 'callout', text: trimmed };
-  }
-
-  return { type: 'paragraph', text: trimmed };
+  return paragraphs.map((p) => {
+    if (p.startsWith('• ') || p.startsWith('- ')) {
+      return { type: 'bullet', text: p.slice(2).trim() };
+    }
+    if (p.startsWith('§ ')) {
+      return { type: 'callout', text: p.slice(2).trim() };
+    }
+    if (
+      /^(?:DIREITO\s+[A-ZÁÀÂÃÉÊÍÓÔÕÚÇ\s]+|ENUNCIADO OFICIAL|TESE FIXADA|RESUMO|EM RESUMO|CONCLUS[ÃA]O|S[ÚU]MULA(?:\s+VINCULANTE)?\s+N[º°.]?\s*\d+|TEMA(?:\s+REPETITIVO)?\s+\d+|PROCESSO EM PAUTA|ENTENDIMENTO DO (?:STF|STJ)|IMAGINE A SEGUINTE SITUA[ÇC][ÃA]O)/i.test(
+        p
+      ) ||
+      (p.length <= 85 && (p.endsWith(':') || p.endsWith('?')) && !/^https?:\/\//i.test(p))
+    ) {
+      return { type: 'subheading', text: p };
+    }
+    if (
+      /^(?:Tese:|Enunciado:|Ementa:|Súmula\s+\d+|Informativo\s+\d+)/i.test(p) ||
+      (p.startsWith('"') && p.endsWith('"') && p.length >= 50)
+    ) {
+      return { type: 'callout', text: p };
+    }
+    return { type: 'paragraph', text: p };
+  });
 }
 
 export default function ArticleReaderModal({
@@ -70,7 +103,6 @@ export default function ArticleReaderModal({
   loading = false,
   loadingText = 'Carregando teor completo...',
   url = '',
-  // Recursos opcionais (usados na aba Jurisprudência e Artigos)
   isRead,
   onToggleRead,
   onRegisterStudy,
@@ -104,15 +136,7 @@ export default function ArticleReaderModal({
     };
   }, [isOpen, onClose]);
 
-  const blocks = useMemo(() => {
-    const raw = String(content || '').trim();
-    if (!raw) return [];
-    return raw
-      .split(/\n{2,}|\n(?=[•\-]\s)/)
-      .map((chunk) => chunk.replace(/\n+/g, ' ').trim())
-      .filter(Boolean)
-      .map(classifyParagraph);
-  }, [content]);
+  const blocks = useMemo(() => normalizeReaderBlocks(content), [content]);
 
   if (!isOpen) return null;
 
@@ -127,14 +151,14 @@ export default function ArticleReaderModal({
 
   return createPortal(
     <div
-      className="modal-backdrop fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-[3px] flex items-center justify-center p-3 sm:p-6"
+      className="modal-backdrop fixed inset-0 z-[100] bg-slate-950/65 backdrop-blur-[4px] flex items-center justify-center p-3 sm:p-6"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div className="modal-panel reader-modal-shadow bg-white rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden border border-slate-200/80">
-        {/* Barra Superior Discreta de Leitura */}
-        <div className="px-5 sm:px-8 py-3.5 border-b border-slate-200/80 bg-slate-50/90 flex items-center justify-between gap-3 shrink-0">
+        {/* Barra Superior */}
+        <div className="px-5 sm:px-8 py-3.5 border-b border-slate-200/80 bg-slate-50/95 flex items-center justify-between gap-3 shrink-0">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             {sourceName && (
               <span
@@ -165,7 +189,7 @@ export default function ArticleReaderModal({
             <button
               type="button"
               onClick={() => setSerifMode((v) => !v)}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 border ${
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 border ${
                 serifMode
                   ? 'bg-indigo-50 border-indigo-200 text-[#5252D4]'
                   : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
@@ -211,17 +235,14 @@ export default function ArticleReaderModal({
           </div>
         </div>
 
-        {/* Folha Editorial de Leitura (estilo Dizer o Direito) */}
-        <div className="flex-1 overflow-y-auto bg-[#F8FAFC] px-4 sm:px-8 py-6 sm:py-8">
-          <article className="mx-auto max-w-[68ch] bg-white rounded-xl border border-slate-200/80 shadow-[0_2px_12px_-4px_rgba(15,23,42,0.06)] px-6 sm:px-11 py-7 sm:py-9 space-y-6">
-            {/* Cabeçalho do Artigo / Julgado */}
+        {/* Folha Editorial de Leitura */}
+        <div className="flex-1 overflow-y-auto bg-[#F4F6FB] px-4 sm:px-8 py-6 sm:py-8">
+          <article className="mx-auto max-w-[70ch] bg-white rounded-2xl border border-slate-200/90 shadow-[0_6px_24px_-12px_rgba(15,23,42,0.12)] px-6 sm:px-12 py-8 sm:py-10 space-y-6">
             <header className="space-y-2.5 border-b border-slate-100 pb-5">
               <h1
-                className="text-xl sm:text-[24px] font-bold text-slate-900 leading-[1.32] tracking-[-0.015em]"
+                className="text-xl sm:text-[24px] font-bold text-slate-900 leading-[1.34] tracking-[-0.015em]"
                 style={{
-                  fontFamily: serifMode
-                    ? 'Georgia, "Times New Roman", serif'
-                    : 'inherit',
+                  fontFamily: serifMode ? 'Georgia, "Times New Roman", serif' : 'inherit',
                 }}
               >
                 {title}
@@ -245,7 +266,6 @@ export default function ArticleReaderModal({
               )}
             </header>
 
-            {/* Corpo de Leitura */}
             {loading ? (
               <ReaderSkeleton label={loadingText} />
             ) : blocks.length === 0 ? (
@@ -257,10 +277,8 @@ export default function ArticleReaderModal({
                 className="space-y-4 text-slate-800"
                 style={{
                   fontSize: `${fontSize}px`,
-                  lineHeight: 1.78,
-                  fontFamily: serifMode
-                    ? 'Georgia, Cambria, "Times New Roman", serif'
-                    : 'inherit',
+                  lineHeight: 1.76,
+                  fontFamily: serifMode ? 'Georgia, Cambria, "Times New Roman", serif' : 'inherit',
                 }}
               >
                 {blocks.map((block, idx) => {
@@ -268,8 +286,8 @@ export default function ArticleReaderModal({
                     return (
                       <h2
                         key={idx}
-                        className="font-bold italic text-slate-900 pt-2 leading-snug"
-                        style={{ fontSize: `${Math.min(fontSize + 1, 22)}px` }}
+                        className="font-bold text-slate-900 pt-3 pb-0.5 border-b border-slate-100 leading-snug"
+                        style={{ fontSize: `${Math.min(fontSize + 1, 21)}px` }}
                       >
                         {block.text}
                       </h2>
@@ -279,7 +297,7 @@ export default function ArticleReaderModal({
                     return (
                       <blockquote
                         key={idx}
-                        className="border-l-[3px] border-[#5252D4] bg-slate-50 rounded-r-lg px-4 py-3 text-slate-800 font-medium"
+                        className="border-l-[3px] border-[#5252D4] bg-indigo-50/40 rounded-r-xl px-4 py-3 text-slate-800 font-medium"
                       >
                         {block.text}
                       </blockquote>
@@ -289,12 +307,12 @@ export default function ArticleReaderModal({
                     return (
                       <div key={idx} className="flex items-start gap-2.5 pl-2">
                         <span className="mt-2.5 w-1.5 h-1.5 rounded-full bg-[#5252D4] shrink-0" />
-                        <p className="flex-1">{block.text}</p>
+                        <p className="flex-1 text-slate-700">{block.text}</p>
                       </div>
                     );
                   }
                   return (
-                    <p key={idx} className="text-slate-700">
+                    <p key={idx} className="text-slate-700 text-justify">
                       {block.text}
                     </p>
                   );
@@ -302,7 +320,6 @@ export default function ArticleReaderModal({
               </div>
             )}
 
-            {/* Bloco de Anotações Pessoais (fundo neutro elegante, sem amarelo) */}
             {typeof onSaveNote === 'function' && (
               <div className="mt-8 pt-6 border-t border-slate-200/80 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -320,7 +337,7 @@ export default function ArticleReaderModal({
                   rows={3}
                   value={noteDraft}
                   onChange={(e) => setNoteDraft(e.target.value)}
-                  placeholder="Registre observações, exceções ou pegadinhas de prova sobre este julgado..."
+                  placeholder="Registre observações, exceções ou pegadinhas de prova sobre este precedente..."
                   className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs bg-slate-50 focus:bg-white text-slate-800"
                 />
                 <div className="flex justify-end">
@@ -339,7 +356,7 @@ export default function ArticleReaderModal({
           </article>
         </div>
 
-        {/* Barra Inferior de Ações */}
+        {/* Barra Inferior */}
         <div className="px-5 sm:px-8 py-3.5 border-t border-slate-200/80 bg-white flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex flex-wrap items-center gap-2">
             {typeof onToggleRead === 'function' && (
