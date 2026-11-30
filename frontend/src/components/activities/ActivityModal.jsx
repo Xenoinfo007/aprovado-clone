@@ -1,116 +1,138 @@
 import React, { useEffect, useState } from 'react';
-import { Trash2, X, Check, Search, Pencil } from 'lucide-react';
+import { X, Check, Trash2 } from 'lucide-react';
 import { useStudy } from '../../context/StudyContext';
+import { STUDY_METHODS } from '../../utils/studyConstants';
 
-const STUDY_TYPES = [
-  { value: 'VIDEO', label: 'Vídeo' },
-  { value: 'LEITURA', label: 'Leitura' },
-  { value: 'REVISAO', label: 'Revisão' },
-  { value: 'QUESTOES', label: 'Questões' },
-  { value: 'RESUMO', label: 'Resumo' },
-  { value: 'AULA', label: 'Aula' },
-];
+function toLocalDateInput(isoString) {
+  const dt = isoString ? new Date(isoString) : new Date();
+  if (Number.isNaN(dt.getTime())) return '';
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function toLocalTimeInput(isoString) {
+  const dt = isoString ? new Date(isoString) : new Date();
+  if (Number.isNaN(dt.getTime())) return '09:00';
+  const h = String(dt.getHours()).padStart(2, '0');
+  const m = String(dt.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
 
 export default function ActivityModal() {
-  const { modalState, closeActivityModal, subjects, saveActivity, deleteActivity } = useStudy();
-  const { isOpen, activity, prefill } = modalState;
+  const { subjects = [], modalState, closeActivityModal, saveActivity, deleteActivity } = useStudy();
+  const { isOpen, activity, prefill } = modalState || {};
 
   const [subjectId, setSubjectId] = useState('');
   const [contentId, setContentId] = useState('');
-  const [contentSearch, setContentSearch] = useState('');
-  const [date, setDate] = useState('');
-  const [time, setTime] = useState('');
-  const [hours, setHours] = useState(0);
+  const [dateStr, setDateStr] = useState('');
+  const [timeStr, setTimeStr] = useState('09:00');
+  const [hours, setHours] = useState(1);
   const [minutes, setMinutes] = useState(0);
   const [seconds, setSeconds] = useState(0);
+  const [studyType, setStudyType] = useState('VIDEO');
   const [exercisesTotal, setExercisesTotal] = useState(0);
   const [exercisesCorrect, setExercisesCorrect] = useState(0);
-  const [studyType, setStudyType] = useState('VIDEO');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
 
-    const source = activity || prefill || {};
-    const dt = source.startedAt ? new Date(source.startedAt) : new Date();
-    const totalSec = source.durationSeconds || 0;
-
-    setSubjectId(source.subjectId || subjects[0]?.id || '');
-    setContentId(source.contentId || '');
-    setContentSearch('');
-    setDate(dt.toISOString().slice(0, 10));
-    setTime(dt.toTimeString().slice(0, 5));
-    setHours(Math.floor(totalSec / 3600));
-    setMinutes(Math.floor((totalSec % 3600) / 60));
-    setSeconds(totalSec % 60);
-    setExercisesTotal(source.exercisesTotal || 0);
-    setExercisesCorrect(source.exercisesCorrect || 0);
-    setStudyType(source.studyType || 'VIDEO');
-    setNotes(source.notes || '');
+    if (activity) {
+      setSubjectId(activity.subjectId || '');
+      setContentId(activity.contentId || '');
+      setDateStr(toLocalDateInput(activity.startedAt));
+      setTimeStr(toLocalTimeInput(activity.startedAt));
+      const totalSec = Math.max(0, Number(activity.durationSeconds) || 0);
+      setHours(Math.floor(totalSec / 3600));
+      setMinutes(Math.floor((totalSec % 3600) / 60));
+      setSeconds(totalSec % 60);
+      setStudyType(activity.studyType || 'VIDEO');
+      setExercisesTotal(activity.exercisesTotal || 0);
+      setExercisesCorrect(activity.exercisesCorrect || 0);
+      setNotes(activity.notes || '');
+    } else {
+      setSubjectId(prefill?.subjectId || subjects[0]?.id || '');
+      setContentId(prefill?.contentId || '');
+      setDateStr(toLocalDateInput(prefill?.startedAt));
+      setTimeStr(toLocalTimeInput(prefill?.startedAt));
+      setHours(1);
+      setMinutes(0);
+      setSeconds(0);
+      setStudyType(prefill?.studyType || 'VIDEO');
+      setExercisesTotal(0);
+      setExercisesCorrect(0);
+      setNotes('');
+    }
   }, [isOpen, activity, prefill, subjects]);
 
   if (!isOpen) return null;
 
-  const currentSubject = subjects.find((s) => s.id === subjectId);
-  const filteredContents = (currentSubject?.contents || []).filter((c) =>
-    c.title.toLowerCase().includes(contentSearch.toLowerCase())
-  );
+  const selectedSubject = subjects.find((s) => s.id === subjectId);
+  const availableContents = selectedSubject?.contents || [];
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!subjectId) return alert('Selecione uma matéria.');
+    if (!subjectId || saving) return;
 
     const durationSeconds =
       (Number(hours) || 0) * 3600 + (Number(minutes) || 0) * 60 + (Number(seconds) || 0);
+    const startedAt = new Date(`${dateStr || toLocalDateInput()}T${timeStr || '09:00'}:00`).toISOString();
 
-    const startedAt = new Date(`${date}T${time || '00:00'}:00`).toISOString();
-
+    setSaving(true);
     try {
-      setSaving(true);
       await saveActivity(
         {
           subjectId,
           contentId: contentId || null,
           startedAt,
-          durationSeconds,
+          durationSeconds: Math.max(0, durationSeconds),
+          studyType,
           exercisesTotal: Number(exercisesTotal) || 0,
           exercisesCorrect: Math.min(Number(exercisesCorrect) || 0, Number(exercisesTotal) || 0),
-          studyType,
-          notes,
+          notes: notes.trim() || null,
         },
         activity?.id || null
       );
+    } catch (err) {
+      alert(err.response?.data?.error || 'Erro ao salvar atividade.');
     } finally {
       setSaving(false);
     }
   };
 
+  const handleDelete = async () => {
+    if (!activity?.id) return;
+    if (!window.confirm('Deseja excluir esta atividade?')) return;
+    try {
+      await deleteActivity(activity.id);
+    } catch (err) {
+      alert(err.response?.data?.error || 'Erro ao excluir atividade.');
+    }
+  };
+
   return (
-    <div className="modal-backdrop fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4 overflow-y-auto">
-      <form
-        onSubmit={handleSubmit}
-        className="modal-panel bg-white rounded-xl shadow-2xl w-full max-w-2xl border border-gray-200 overflow-hidden my-auto"
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
-          <h2 className="text-2xl font-light text-gray-700 tracking-tight">
-            {activity ? 'Editar atividade' : 'Nova atividade'}
-          </h2>
+    <div className="modal-backdrop fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+      <div className="modal-panel bg-white rounded-xl shadow-xl w-full max-w-lg overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+          <h3 className="text-lg font-medium text-gray-800">
+            {activity ? 'Editar Atividade' : 'Nova Atividade de Estudo'}
+          </h3>
           <button
             type="button"
             onClick={closeActivityModal}
-            className="text-gray-400 hover:text-gray-700 p-1 rounded-full hover:bg-gray-100"
+            className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
           >
-            <X size={20} />
+            <X size={18} />
           </button>
         </div>
 
-        <div className="px-6 py-5 space-y-4 text-sm">
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-start">
-            <label className="sm:col-span-3 sm:text-right text-gray-500 pt-2 text-xs">
-              Matéria
-            </label>
-            <div className="sm:col-span-7 space-y-1">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Matéria *</label>
               <select
                 required
                 value={subjectId}
@@ -118,216 +140,189 @@ export default function ActivityModal() {
                   setSubjectId(e.target.value);
                   setContentId('');
                 }}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white outline-none"
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white text-gray-800"
               >
-                <option value="">Escolha uma matéria</option>
-                {subjects.map((sub) => (
-                  <option key={sub.id} value={sub.id}>
-                    {sub.name}
+                <option value="">Selecione uma matéria</option>
+                {subjects.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                className="inline-flex items-center gap-1 text-xs text-[#5252D4] hover:underline font-medium"
-              >
-                Editar matéria <Pencil size={11} />
-              </button>
             </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-start">
-            <label className="sm:col-span-3 sm:text-right text-gray-500 pt-2 text-xs">
-              Conteúdo
-            </label>
-            <div className="sm:col-span-7 space-y-2">
-              <div className="relative">
-                <Search size={13} className="absolute left-3 top-2.5 text-gray-400" />
-                <input
-                  type="text"
-                  value={contentSearch}
-                  onChange={(e) => setContentSearch(e.target.value)}
-                  placeholder="Filtrar conteúdo..."
-                  className="w-full border border-gray-200 rounded-lg pl-8 pr-3 py-1.5 text-xs outline-none"
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">
+                Conteúdo (opcional)
+              </label>
               <select
                 value={contentId}
                 onChange={(e) => setContentId(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white outline-none"
+                disabled={availableContents.length === 0}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white text-gray-800 disabled:bg-gray-100"
               >
-                <option value="">Escolha um conteúdo</option>
-                {filteredContents.map((cnt) => (
-                  <option key={cnt.id} value={cnt.id}>
-                    {cnt.title}
+                <option value="">Sem conteúdo específico</option>
+                {availableContents.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title}
                   </option>
                 ))}
               </select>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-            <label className="sm:col-span-3 sm:text-right text-gray-500 text-xs">Início</label>
-            <div className="sm:col-span-7 flex gap-2">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Data</label>
               <input
                 type="date"
                 required
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                className="border border-gray-300 rounded-lg px-3 py-1.5 text-xs outline-none"
+                value={dateStr}
+                onChange={(e) => setDateStr(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
               />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">
+                Horário de Início
+              </label>
               <input
                 type="time"
                 required
-                value={time}
-                onChange={(e) => setTime(e.target.value)}
-                className="border border-gray-300 rounded-lg px-3 py-1.5 text-xs outline-none"
+                value={timeStr}
+                onChange={(e) => setTimeStr(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-            <label className="sm:col-span-3 sm:text-right text-gray-500 text-xs">Duração</label>
-            <div className="sm:col-span-7 flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-1.5">
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Duração</label>
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <span className="block text-[10px] text-gray-400 mb-0.5">Horas</span>
                 <input
                   type="number"
                   min="0"
-                  max="23"
+                  max="24"
                   value={hours}
                   onChange={(e) => setHours(e.target.value)}
-                  className="w-14 border border-gray-300 rounded-lg px-2 py-1.5 text-xs text-center outline-none"
+                  className="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs"
                 />
-                <span className="text-xs font-bold text-gray-700">Horas</span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div>
+                <span className="block text-[10px] text-gray-400 mb-0.5">Minutos</span>
                 <input
                   type="number"
                   min="0"
                   max="59"
                   value={minutes}
                   onChange={(e) => setMinutes(e.target.value)}
-                  className="w-14 border border-gray-300 rounded-lg px-2 py-1.5 text-xs text-center outline-none"
+                  className="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs"
                 />
-                <span className="text-xs font-bold text-gray-700">Min</span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div>
+                <span className="block text-[10px] text-gray-400 mb-0.5">Segundos</span>
                 <input
                   type="number"
                   min="0"
                   max="59"
                   value={seconds}
                   onChange={(e) => setSeconds(e.target.value)}
-                  className="w-14 border border-gray-300 rounded-lg px-2 py-1.5 text-xs text-center outline-none"
-                />
-                <span className="text-xs font-bold text-gray-700">Seg</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-start">
-            <label className="sm:col-span-3 sm:text-right text-gray-500 pt-4 text-xs">
-              Registro de exercícios
-            </label>
-            <div className="sm:col-span-7 flex gap-4">
-              <div>
-                <span className="block text-[11px] font-bold text-gray-700 mb-1">Quantidade</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={exercisesTotal}
-                  onChange={(e) => setExercisesTotal(e.target.value)}
-                  className="w-20 border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs outline-none"
-                />
-              </div>
-              <div>
-                <span className="block text-[11px] font-bold text-gray-700 mb-1">Acertos</span>
-                <input
-                  type="number"
-                  min="0"
-                  max={exercisesTotal}
-                  value={exercisesCorrect}
-                  onChange={(e) => setExercisesCorrect(e.target.value)}
-                  className="w-20 border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs outline-none"
+                  className="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs"
                 />
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-            <label className="sm:col-span-3 sm:text-right text-gray-500 text-xs">
-              Tipo de estudos
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1">
+              Método de Estudo
             </label>
-            <div className="sm:col-span-4">
-              <select
-                value={studyType}
-                onChange={(e) => setStudyType(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white outline-none"
-              >
-                {STUDY_TYPES.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <select
+              value={studyType}
+              onChange={(e) => setStudyType(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white text-gray-800"
+            >
+              {STUDY_METHODS.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-start">
-            <label className="sm:col-span-3 sm:text-right text-gray-500 pt-2 text-xs">
-              Anotações
-            </label>
-            <div className="sm:col-span-7">
-              <textarea
-                rows={4}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ex: Continuar terceiro vídeo sobre Análise Combinatória..."
-                className="w-full border border-gray-300 rounded-lg p-2.5 text-xs outline-none"
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">
+                Questões Feitas
+              </label>
+              <input
+                type="number"
+                min="0"
+                value={exercisesTotal}
+                onChange={(e) => setExercisesTotal(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1">Acertos</label>
+              <input
+                type="number"
+                min="0"
+                max={exercisesTotal}
+                value={exercisesCorrect}
+                onChange={(e) => setExercisesCorrect(e.target.value)}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
               />
             </div>
           </div>
-        </div>
 
-        <div className="px-6 py-3.5 bg-gray-50 border-t border-gray-200 flex items-center justify-between">
           <div>
-            {activity && (
+            <label className="block text-xs font-semibold text-gray-600 mb-1">Anotações</label>
+            <textarea
+              rows={3}
+              placeholder="Onde parou, observações ou tópicos importantes..."
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
+            />
+          </div>
+
+          <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+            {activity ? (
               <button
                 type="button"
-                onClick={() => {
-                  if (window.confirm('Tem certeza que deseja excluir esta atividade?')) {
-                    deleteActivity(activity.id);
-                  }
-                }}
-                className="bg-white border border-gray-300 hover:border-red-400 hover:text-[#CC2947] text-gray-700 text-xs font-medium px-3.5 py-1.5 rounded-full flex items-center gap-1.5"
+                onClick={handleDelete}
+                className="text-[#CC2947] hover:bg-rose-50 text-xs font-medium px-3 py-1.5 rounded-full flex items-center gap-1"
               >
                 <Trash2 size={13} />
-                Excluir atividade
+                Excluir
               </button>
+            ) : (
+              <div />
             )}
-          </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={closeActivityModal}
-              className="bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-medium px-4 py-1.5 rounded-full flex items-center gap-1"
-            >
-              <X size={13} />
-              Cancelar
-            </button>
-
-            <button
-              type="submit"
-              disabled={saving}
-              className="bg-[#CC2947] hover:bg-[#B01F3B] disabled:opacity-60 text-white text-xs font-medium px-5 py-1.5 rounded-full flex items-center gap-1.5"
-            >
-              <Check size={13} />
-              {saving ? 'Salvando...' : 'Salvar'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={closeActivityModal}
+                className="bg-white border border-gray-300 text-gray-700 text-xs font-medium px-4 py-1.5 rounded-full"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="bg-[#5252D4] hover:bg-[#4343B8] disabled:opacity-60 text-white text-xs font-medium px-5 py-1.5 rounded-full flex items-center gap-1"
+              >
+                <Check size={13} />
+                {saving ? 'Salvando...' : 'Salvar'}
+              </button>
+            </div>
           </div>
-        </div>
-      </form>
+        </form>
+      </div>
     </div>
   );
 }

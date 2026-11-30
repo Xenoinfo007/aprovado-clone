@@ -1,91 +1,145 @@
-import { Router } from 'express';
+import express from 'express';
 import { prisma } from '../server.js';
 
-const router = Router();
-const INTERVALS = [1, 7, 30, 60, 90, 120];
+const router = express.Router();
 
-// Listar revisões do usuário
+const VALID_METHODS = new Set(['FLASHCARDS', 'QUESTOES', 'RESUMOS']);
+
+function sanitizeMethod(raw) {
+  const upper = String(raw || '').toUpperCase().trim();
+  return VALID_METHODS.has(upper) ? upper : 'QUESTOES';
+}
+
+async function getReviewMethodsMap() {
+  const map = new Map();
+  try {
+    const rows = await prisma.$queryRawUnsafe(`SELECT "reviewId", "method" FROM "ReviewMethod"`);
+    if (Array.isArray(rows)) {
+      rows.forEach((row) => {
+        map.set(row.reviewId, sanitizeMethod(row.method));
+      });
+    }
+  } catch {
+    // Tabela ainda não criada em instâncias antigas
+  }
+  return map;
+}
+
+async function saveReviewMethod(reviewId, method) {
+  const safeMethod = sanitizeMethod(method);
+  await prisma.$executeRawUnsafe(
+    `INSERT INTO "ReviewMethod" ("reviewId", "method") VALUES (?, ?)
+     ON CONFLICT("reviewId") DO UPDATE SET "method" = excluded."method"`,
+    reviewId,
+    safeMethod
+  );
+  return safeMethod;
+}
+
+// GET /api/reviews
 router.get('/', async (req, res) => {
   try {
-    const reviews = await prisma.review.findMany({
-      where: { userId: req.userId },
-      include: {
-        subject: true,
-        content: true,
-      },
-      orderBy: { scheduledFor: 'asc' },
-    });
+    const [reviews, methodsMap] = await Promise.all([
+      prisma.review.findMany({
+        where: { userId: req.userId },
+        include: {
+          subject: true,
+          content: true,
+        },
+        orderBy: { scheduledFor: 'asc' },
+      }),
+      getReviewMethodsMap(),
+    ]);
 
-    // Atualiza revisões agendadas cuja data já chegou para PENDENTE
-    const endOfToday = new Date();
-    endOfToday.setHours(23, 59, 59, 999);
+    const enriched = reviews.map((r) => ({
+      ...r,
+      method: methodsMap.get(r.id) || 'QUESTOES',
+    }));
 
-    const normalized = reviews.map((rev) => {
-      if (rev.status === 'AGENDADA' && new Date(rev.scheduledFor) <= endOfToday) {
-        return { ...rev, status: 'PENDENTE' };
-      }
-      return rev;
-    });
-
-    res.json(normalized);
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: 'Erro ao listar revisões' });
+    res.json(enriched);
+  } catch (err) {
+    console.error('[Reviews GET Error]', err);
+    res.status(500).json({ error: 'Erro ao carregar revisões.' });
   }
 });
 
-// Criar nova revisão
+// POST /api/reviews -> cria uma revisão ou ciclo espaçado (ex: [1, 7, 30]) com método escolhido
 router.post('/', async (req, res) => {
   try {
-    const { subjectId, contentId, intervalDays = 1, scheduledFor } = req.body;
+    const {
+      subjectId,
+      contentId = null,
+      scheduledFor,
+      intervalDays = 1,
+      intervals,
+      method = 'QUESTOES',
+    } = req.body || {};
+
     if (!subjectId) {
-      return res.status(400).json({ error: 'Matéria é obrigatória' });
+      return res.status(400).json({ error: 'Selecione uma matéria para agendar a revisão.' });
     }
 
-    const days = Number(intervalDays) || 1;
-    const targetDate = scheduledFor ? new Date(scheduledFor) : new Date();
+    const safeMethod = sanitizeMethod(method);
 
-    const endOfToday = new Date();
-    endOfToday.setHours(23, 59, 59, 999);
-    const status = targetDate > endOfToday ? 'AGENDADA' : 'PENDENTE';
+    // Criação de múltiplas revisões espaçadas (ex.: 24h, 7d, 30d)
+    if (Array.isArray(intervals) && intervals.length > 0) {
+      const baseDate = scheduledFor ? new Date(scheduledFor) : new Date();
+      const createdList = [];
 
-    const review = await prisma.review.create({
+      for (let idx = 0; idx < intervals.length; idx += 1) {
+        const days = Math.max(1, Number(intervals[idx]) || 1);
+        const dt = new Date(baseDate.getTime() + days * 24 * 60 * 60 * 1000);
+        const created = await prisma.review.create({
+          data: {
+            userId: req.userId,
+            subjectId,
+            contentId: contentId || null,
+            scheduledFor: dt,
+            intervalDays: days,
+            reviewNumber: idx + 1,
+            status: 'PENDENTE',
+          },
+          include: { subject: true, content: true },
+        });
+        await saveReviewMethod(created.id, safeMethod);
+        createdList.push({ ...created, method: safeMethod });
+      }
+
+      return res.status(201).json(createdList);
+    }
+
+    const targetDate = scheduledFor
+      ? new Date(scheduledFor)
+      : new Date(Date.now() + Math.max(1, Number(intervalDays) || 1) * 24 * 60 * 60 * 1000);
+
+    const created = await prisma.review.create({
       data: {
         userId: req.userId,
         subjectId,
         contentId: contentId || null,
-        intervalDays: days,
         scheduledFor: targetDate,
-        reviewNumber: Math.max(1, INTERVALS.indexOf(days) + 1),
-        status,
+        intervalDays: Math.max(1, Number(intervalDays) || 1),
+        reviewNumber: 1,
+        status: 'PENDENTE',
       },
-      include: {
-        subject: true,
-        content: true,
-      },
+      include: { subject: true, content: true },
     });
 
-    res.status(201).json(review);
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: 'Erro ao criar revisão' });
+    await saveReviewMethod(created.id, safeMethod);
+    return res.status(201).json({ ...created, method: safeMethod });
+  } catch (err) {
+    console.error('[Reviews POST Error]', err);
+    res.status(500).json({ error: 'Erro ao criar revisão.' });
   }
 });
 
-// Concluir revisão (e agendar automaticamente a próxima repetição espaçada)
+// PATCH /api/reviews/:id/complete -> marca revisão como concluída
 router.patch('/:id/complete', async (req, res) => {
   try {
     const { id } = req.params;
-    const { scheduleNext = true } = req.body || {};
+    const { method } = req.body || {};
 
-    const existing = await prisma.review.findFirst({
-      where: { id, userId: req.userId },
-    });
-    if (!existing) {
-      return res.status(404).json({ error: 'Revisão não encontrada' });
-    }
-
-    const completed = await prisma.review.update({
+    const updated = await prisma.review.update({
       where: { id },
       data: {
         status: 'CONCLUIDA',
@@ -94,52 +148,73 @@ router.patch('/:id/complete', async (req, res) => {
       include: { subject: true, content: true },
     });
 
-    let nextReview = null;
-    if (scheduleNext) {
-      const currentIdx = INTERVALS.indexOf(existing.intervalDays);
-      if (currentIdx !== -1 && currentIdx < INTERVALS.length - 1) {
-        const nextDays = INTERVALS[currentIdx + 1];
-        const nextDate = new Date();
-        nextDate.setDate(nextDate.getDate() + nextDays);
-
-        nextReview = await prisma.review.create({
-          data: {
-            userId: req.userId,
-            subjectId: existing.subjectId,
-            contentId: existing.contentId,
-            intervalDays: nextDays,
-            reviewNumber: currentIdx + 2,
-            scheduledFor: nextDate,
-            status: 'AGENDADA',
-          },
-          include: { subject: true, content: true },
-        });
-      }
+    let savedMethod = (await getReviewMethodsMap()).get(id) || 'QUESTOES';
+    if (method) {
+      savedMethod = await saveReviewMethod(id, method);
     }
 
-    res.json({ completed, nextReview });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: 'Erro ao concluir revisão' });
+    res.json({ ...updated, method: savedMethod });
+  } catch (err) {
+    console.error('[Reviews Complete Error]', err);
+    res.status(500).json({ error: 'Erro ao concluir revisão.' });
   }
 });
 
-// Excluir revisão
+// PATCH & PUT /api/reviews/:id -> atualiza status, data ou método de revisão
+async function handleUpdateReview(req, res) {
+  try {
+    const { id } = req.params;
+    const { status, scheduledFor, intervalDays, method } = req.body || {};
+
+    const data = {};
+    if (status) {
+      data.status = status;
+      data.completedAt = status === 'CONCLUIDA' ? new Date() : null;
+    }
+    if (scheduledFor) data.scheduledFor = new Date(scheduledFor);
+    if (intervalDays !== undefined) data.intervalDays = Math.max(1, Number(intervalDays) || 1);
+
+    const updated =
+      Object.keys(data).length > 0
+        ? await prisma.review.update({
+            where: { id },
+            data,
+            include: { subject: true, content: true },
+          })
+        : await prisma.review.findUnique({
+            where: { id },
+            include: { subject: true, content: true },
+          });
+
+    if (!updated) {
+      return res.status(404).json({ error: 'Revisão não encontrada.' });
+    }
+
+    let savedMethod = (await getReviewMethodsMap()).get(id) || 'QUESTOES';
+    if (method) {
+      savedMethod = await saveReviewMethod(id, method);
+    }
+
+    res.json({ ...updated, method: savedMethod });
+  } catch (err) {
+    console.error('[Reviews Update Error]', err);
+    res.status(500).json({ error: 'Erro ao atualizar revisão.' });
+  }
+}
+
+router.patch('/:id', handleUpdateReview);
+router.put('/:id', handleUpdateReview);
+
+// DELETE /api/reviews/:id
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const existing = await prisma.review.findFirst({
-      where: { id, userId: req.userId },
-    });
-    if (!existing) {
-      return res.status(404).json({ error: 'Revisão não encontrada' });
-    }
-
+    await prisma.$executeRawUnsafe(`DELETE FROM "ReviewMethod" WHERE "reviewId" = ?`, id).catch(() => {});
     await prisma.review.delete({ where: { id } });
-    res.status(204).send();
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: 'Erro ao excluir revisão' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[Reviews DELETE Error]', err);
+    res.status(500).json({ error: 'Erro ao excluir revisão.' });
   }
 });
 

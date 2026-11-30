@@ -6,12 +6,6 @@ import {
   Search,
   Clock,
   Timer,
-  Video,
-  BookOpen,
-  RefreshCw,
-  FileCheck2,
-  FileText,
-  GraduationCap,
   Trash2,
   ChevronLeft,
   ChevronRight,
@@ -24,15 +18,7 @@ import {
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { formatDuration, formatTimeHHMM } from '../utils/formatters';
-
-const STUDY_TYPE_META = {
-  VIDEO: { icon: Video, label: 'Videoaula' },
-  LEITURA: { icon: BookOpen, label: 'Leitura / PDF' },
-  REVISAO: { icon: RefreshCw, label: 'Revisão' },
-  QUESTOES: { icon: FileCheck2, label: 'Questões' },
-  RESUMO: { icon: FileText, label: 'Resumo' },
-  AULA: { icon: GraduationCap, label: 'Aula' },
-};
+import { getStudyMethodMeta } from '../utils/studyConstants';
 
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const MONTHS_PT = [
@@ -72,7 +58,7 @@ function formatDateBR(dateKey) {
 
 const HistoryActivityRow = memo(function HistoryActivityRow({ item, onEdit, onDelete }) {
   const { raw: act, timeLabel, durationLabel } = item;
-  const typeMeta = STUDY_TYPE_META[act.studyType] || STUDY_TYPE_META.VIDEO;
+  const typeMeta = getStudyMethodMeta(act.studyType);
   const TypeIcon = typeMeta.icon;
 
   return (
@@ -114,7 +100,10 @@ const HistoryActivityRow = memo(function HistoryActivityRow({ item, onEdit, onDe
             {durationLabel}
           </span>
 
-          <span title={`Forma de estudo: ${typeMeta.label}`}>
+          <span
+            className="inline-flex items-center gap-1 text-[11px] text-gray-600"
+            title={`Forma de estudo: ${typeMeta.label}`}
+          >
             <TypeIcon size={14} className="text-gray-500" />
           </span>
 
@@ -181,13 +170,13 @@ const HistoryDayGroup = memo(function HistoryDayGroup({ group, onEdit, onDelete 
 
 const CalendarSideRow = memo(function CalendarSideRow({ item, onEdit }) {
   const { raw: act, timeLabel, durationLabel } = item;
-  const typeMeta = STUDY_TYPE_META[act.studyType] || STUDY_TYPE_META.VIDEO;
+  const typeMeta = getStudyMethodMeta(act.studyType);
   const TypeIcon = typeMeta.icon;
 
   return (
     <div
       onClick={() => onEdit(act)}
-      className="py-2.5 cursor-pointer hover:bg-white rounded px-2 -mx-2"
+      className="py-2.5 cursor-pointer hover:bg-emerald-50/70 rounded px-2 -mx-2 transition-colors"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -203,7 +192,9 @@ const CalendarSideRow = memo(function CalendarSideRow({ item, onEdit }) {
           <span>{timeLabel}</span>
           <span>•</span>
           <span>{durationLabel}</span>
-          <TypeIcon size={12} />
+          <span title={typeMeta.label}>
+            <TypeIcon size={12} />
+          </span>
         </div>
       </div>
       {act.notes && (
@@ -228,7 +219,8 @@ export default function Activities() {
   const loadMoreRef = useRef(null);
   const [, startTransition] = useTransition();
 
-  const [subTab, setSubTab] = useState('historico');
+  // Calendário como aba padrão ao entrar em Atividades
+  const [subTab, setSubTab] = useState('calendario');
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [importFeedback, setImportFeedback] = useState(null);
@@ -245,7 +237,6 @@ export default function Activities() {
     endDate: '',
   });
 
-  // Limite progressivo de renderização (evita montar 700+ nós de uma vez no DOM)
   const [visibleHistoryCount, setVisibleHistoryCount] = useState(INITIAL_HISTORY_BATCH);
   const [visibleCalendarDayCount, setVisibleCalendarDayCount] = useState(
     INITIAL_CALENDAR_DAY_BATCH
@@ -259,7 +250,6 @@ export default function Activities() {
     getLocalDateKey(new Date().toISOString())
   );
 
-  // Pré-processa e ordena as atividades uma única vez quando `activities` muda
   const indexedActivities = useMemo(() => {
     const list = activities.map((act) => {
       const dt = new Date(act.startedAt);
@@ -370,6 +360,27 @@ export default function Activities() {
     });
   };
 
+  const handlePrevMonth = () => {
+    setCalendarDate((d) => {
+      const next = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+      return next;
+    });
+  };
+
+  const handleNextMonth = () => {
+    setCalendarDate((d) => {
+      const next = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+      return next;
+    });
+  };
+
+  const handleGoToday = () => {
+    const now = new Date();
+    setCalendarDate(new Date(now.getFullYear(), now.getMonth(), 1));
+    setSelectedCalendarDay(getLocalDateKey(now.toISOString()));
+    setVisibleCalendarDayCount(INITIAL_CALENDAR_DAY_BATCH);
+  };
+
   const handleEditActivity = useCallback(
     (act) => {
       openActivityModal(act);
@@ -393,7 +404,6 @@ export default function Activities() {
       appliedFilters.endDate
   );
 
-  // Como `indexedActivities` já está ordenado por `ts` desc, filtrar preserva a ordem em O(N)
   const filteredActivities = useMemo(() => {
     if (!hasActiveFilters) return indexedActivities;
 
@@ -415,7 +425,6 @@ export default function Activities() {
     });
   }, [indexedActivities, appliedFilters, hasActiveFilters]);
 
-  // Totais reais por dia (rápido em O(N), sem criar DOM)
   const dayTotalsMap = useMemo(() => {
     const map = new Map();
     for (let i = 0; i < filteredActivities.length; i += 1) {
@@ -431,7 +440,6 @@ export default function Activities() {
     return map;
   }, [filteredActivities]);
 
-  // Agrupa apenas a janela visível atual para manter o DOM leve e instantâneo
   const visibleGroupedDays = useMemo(() => {
     if (subTab !== 'historico') return [];
 
@@ -461,7 +469,6 @@ export default function Activities() {
 
   const remainingHistoryCount = Math.max(0, filteredActivities.length - visibleHistoryCount);
 
-  // Carregamento automático conforme o usuário rola a tela para baixo
   useEffect(() => {
     if (subTab !== 'historico' || remainingHistoryCount <= 0) return undefined;
     const target = loadMoreRef.current;
@@ -553,7 +560,6 @@ export default function Activities() {
     }
   };
 
-  // Dados do Calendário só são calculados quando a aba Calendário está aberta
   const calendarSummaryByDay = useMemo(() => {
     if (subTab !== 'calendario') return {};
     const map = {};
@@ -613,7 +619,12 @@ export default function Activities() {
     return sum;
   }, [subTab, calendarDate, calendarSummaryByDay]);
 
-  const todayKey = useMemo(() => getLocalDateKey(new Date().toISOString()), []);
+  const todayDate = useMemo(() => new Date(), []);
+  const todayKey = useMemo(() => getLocalDateKey(todayDate.toISOString()), [todayDate]);
+  const isViewingCurrentMonth =
+    calendarDate.getFullYear() === todayDate.getFullYear() &&
+    calendarDate.getMonth() === todayDate.getMonth();
+
   const selectedDayBucket = calendarSummaryByDay[selectedCalendarDay] || {
     totalSeconds: 0,
     count: 0,
@@ -635,13 +646,14 @@ export default function Activities() {
         className="hidden"
       />
 
+      {/* Abas superiores: CALENDÁRIO (padrão) | HISTÓRICO */}
       <div className="flex items-end gap-1">
         <button
           type="button"
           onClick={() => handleSwitchSubTab('calendario')}
           className={`px-6 py-3 text-xs font-semibold tracking-wider uppercase rounded-t-md transition-colors ${
             subTab === 'calendario'
-              ? 'bg-white text-gray-800 shadow-sm'
+              ? 'bg-[#E9F7EF] text-emerald-900 border-t border-x border-emerald-200 shadow-sm'
               : 'bg-[#D6D6D6] hover:bg-[#CBCBCB] text-gray-600'
           }`}
         >
@@ -652,7 +664,7 @@ export default function Activities() {
           onClick={() => handleSwitchSubTab('historico')}
           className={`px-6 py-3 text-xs font-semibold tracking-wider uppercase rounded-t-md transition-colors ${
             subTab === 'historico'
-              ? 'bg-white text-gray-800 shadow-sm'
+              ? 'bg-white text-gray-800 border-t border-x border-gray-200 shadow-sm'
               : 'bg-[#D6D6D6] hover:bg-[#CBCBCB] text-gray-600'
           }`}
         >
@@ -660,7 +672,14 @@ export default function Activities() {
         </button>
       </div>
 
-      <div className="bg-white rounded-b-xl rounded-tr-xl border border-gray-200 shadow-sm p-6">
+      {/* Container principal: verde suave no Calendário, branco no Histórico */}
+      <div
+        className={`rounded-b-xl rounded-tr-xl border shadow-sm p-6 ${
+          subTab === 'calendario'
+            ? 'bg-[#E9F7EF] border-emerald-200'
+            : 'bg-white border-gray-200'
+        }`}
+      >
         {subTab === 'historico' ? (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -888,57 +907,52 @@ export default function Activities() {
             </div>
           </div>
         ) : (
+          /* Aba CALENDÁRIO com fundo verde suave e navegação centralizada no mês */
           <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <h2 className="text-2xl font-light text-gray-700">
-                  {MONTHS_PT[calendarDate.getMonth()]} {calendarDate.getFullYear()}
-                </h2>
-                <span className="bg-[#E5E5FA] text-[#5252D4] text-xs font-bold px-3 py-0.5 rounded-full">
+            <div className="grid grid-cols-1 md:grid-cols-3 items-center gap-3">
+              {/* Total estudado no mês à esquerda */}
+              <div className="flex items-center gap-2">
+                <span className="bg-emerald-600 text-white text-xs font-bold px-3.5 py-1.5 rounded-full shadow-sm">
                   Total no mês: {formatDuration(monthTotalSeconds)}
                 </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="flex items-center border border-gray-300 rounded-full overflow-hidden">
+                {!isViewingCurrentMonth && (
                   <button
                     type="button"
-                    onClick={() =>
-                      setCalendarDate(
-                        (d) => new Date(d.getFullYear(), d.getMonth() - 1, 1)
-                      )
-                    }
-                    className="p-1.5 hover:bg-gray-100 text-gray-600"
-                    title="Mês anterior"
-                  >
-                    <ChevronLeft size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const now = new Date();
-                      setCalendarDate(new Date(now.getFullYear(), now.getMonth(), 1));
-                      setSelectedCalendarDay(getLocalDateKey(now.toISOString()));
-                      setVisibleCalendarDayCount(INITIAL_CALENDAR_DAY_BATCH);
-                    }}
-                    className="px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100"
+                    onClick={handleGoToday}
+                    className="bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-semibold px-3 py-1 rounded-full transition-colors"
                   >
                     Hoje
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCalendarDate(
-                        (d) => new Date(d.getFullYear(), d.getMonth() + 1, 1)
-                      )
-                    }
-                    className="p-1.5 hover:bg-gray-100 text-gray-600"
-                    title="Próximo mês"
-                  >
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
+                )}
+              </div>
 
+              {/* Setas de avanço e volta envolvendo o nome do mês/ano no centro */}
+              <div className="flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePrevMonth}
+                  className="bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-800 p-2 rounded-full shadow-sm transition-colors"
+                  title="Mês anterior"
+                >
+                  <ChevronLeft size={18} />
+                </button>
+
+                <h2 className="min-w-[200px] text-center text-xl font-semibold text-emerald-950 tracking-tight select-none">
+                  {MONTHS_PT[calendarDate.getMonth()]} {calendarDate.getFullYear()}
+                </h2>
+
+                <button
+                  type="button"
+                  onClick={handleNextMonth}
+                  className="bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-800 p-2 rounded-full shadow-sm transition-colors"
+                  title="Próximo mês"
+                >
+                  <ChevronRight size={18} />
+                </button>
+              </div>
+
+              {/* Botão Nova Atividade à direita */}
+              <div className="flex items-center md:justify-end gap-2">
                 <button
                   type="button"
                   onClick={() =>
@@ -955,22 +969,23 @@ export default function Activities() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-8 border border-gray-200 rounded-xl overflow-hidden">
-                <div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200">
+              {/* Grade Mensal com paleta verde suave */}
+              <div className="lg:col-span-8 bg-[#F4FBF7] border border-emerald-200 rounded-xl overflow-hidden shadow-sm">
+                <div className="grid grid-cols-7 bg-emerald-100/90 border-b border-emerald-200">
                   {WEEKDAYS.map((w) => (
                     <div
                       key={w}
-                      className="py-2 text-center text-[11px] font-bold uppercase text-gray-500"
+                      className="py-2.5 text-center text-[11px] font-bold uppercase text-emerald-900"
                     >
                       {w}
                     </div>
                   ))}
                 </div>
 
-                <div className="grid grid-cols-7 divide-x divide-y divide-gray-100">
+                <div className="grid grid-cols-7 divide-x divide-y divide-emerald-100">
                   {calendarCells.map((cell, idx) => {
                     if (!cell) {
-                      return <div key={`empty-${idx}`} className="h-24 bg-gray-50/40" />;
+                      return <div key={`empty-${idx}`} className="h-24 bg-emerald-50/40" />;
                     }
 
                     const bucket = calendarSummaryByDay[cell.dateKey];
@@ -989,21 +1004,23 @@ export default function Activities() {
                         }}
                         className={`h-24 p-2 text-left flex flex-col justify-between transition-colors ${
                           isSelected
-                            ? 'bg-indigo-50/80 ring-2 ring-inset ring-[#5252D4]'
-                            : 'hover:bg-gray-50'
+                            ? 'bg-emerald-200/70 ring-2 ring-inset ring-emerald-600'
+                            : dayCount > 0
+                            ? 'bg-emerald-50/90 hover:bg-emerald-100/80'
+                            : 'bg-white/75 hover:bg-emerald-50/60'
                         }`}
                       >
                         <div className="flex items-center justify-between w-full">
                           <span
                             className={`text-xs font-semibold w-6 h-6 rounded-full flex items-center justify-center ${
-                              isToday ? 'bg-[#5252D4] text-white' : 'text-gray-700'
+                              isToday ? 'bg-emerald-600 text-white' : 'text-emerald-950'
                             }`}
                           >
                             {cell.day}
                           </span>
 
                           {daySeconds > 0 && (
-                            <span className="text-[10px] font-bold text-[#5252D4] bg-[#E5E5FA] px-1.5 py-0.5 rounded-full">
+                            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-1.5 py-0.5 rounded-full">
                               {formatDuration(daySeconds)}
                             </span>
                           )}
@@ -1021,7 +1038,7 @@ export default function Activities() {
                                 />
                               ))}
                             </div>
-                            <p className="text-[10px] text-gray-500 truncate">
+                            <p className="text-[10px] text-emerald-800/80 font-medium truncate">
                               {dayCount} {dayCount === 1 ? 'atividade' : 'atividades'}
                             </p>
                           </div>
@@ -1032,15 +1049,16 @@ export default function Activities() {
                 </div>
               </div>
 
-              <div className="lg:col-span-4 bg-gray-50/70 border border-gray-200 rounded-xl p-4 space-y-3">
-                <div className="flex items-center justify-between border-b border-gray-200 pb-3">
+              {/* Detalhes do Dia Selecionado */}
+              <div className="lg:col-span-4 bg-white/90 border border-emerald-200 rounded-xl p-4 space-y-3 shadow-sm">
+                <div className="flex items-center justify-between border-b border-emerald-100 pb-3">
                   <div className="flex items-center gap-2">
-                    <CalendarIcon size={16} className="text-[#5252D4]" />
-                    <h3 className="text-sm font-bold text-gray-800">
+                    <CalendarIcon size={16} className="text-emerald-600" />
+                    <h3 className="text-sm font-bold text-emerald-950">
                       {formatDateBR(selectedCalendarDay)}
                     </h3>
                   </div>
-                  <span className="text-xs font-bold text-[#5252D4] bg-[#E5E5FA] px-2.5 py-0.5 rounded-full">
+                  <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
                     {formatDuration(selectedDayBucket.totalSeconds)}
                   </span>
                 </div>
@@ -1057,14 +1075,14 @@ export default function Activities() {
                           startedAt: new Date(`${selectedCalendarDay}T09:00:00`).toISOString(),
                         })
                       }
-                      className="text-xs font-semibold text-[#5252D4] hover:underline"
+                      className="text-xs font-semibold text-emerald-700 hover:underline"
                     >
                       + Registrar atividade nesta data
                     </button>
                   </div>
                 ) : (
                   <>
-                    <div className="divide-y divide-gray-200 max-h-[520px] overflow-y-auto pr-1">
+                    <div className="divide-y divide-emerald-100 max-h-[520px] overflow-y-auto pr-1">
                       {visibleSelectedDayItems.map((item) => (
                         <CalendarSideRow
                           key={item.id}
@@ -1080,7 +1098,7 @@ export default function Activities() {
                         onClick={() =>
                           setVisibleCalendarDayCount((prev) => prev + CALENDAR_DAY_BATCH_STEP)
                         }
-                        className="w-full bg-white hover:bg-indigo-50 border border-indigo-200 text-[#5252D4] text-xs font-semibold py-1.5 rounded-full"
+                        className="w-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold py-1.5 rounded-full"
                       >
                         Carregar mais ({remainingSelectedDayCount} restantes)
                       </button>

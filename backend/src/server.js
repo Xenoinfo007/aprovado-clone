@@ -105,6 +105,11 @@ async function initDatabaseSchema() {
       CONSTRAINT "Review_subjectId_fkey" FOREIGN KEY ("subjectId") REFERENCES "Subject" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
       CONSTRAINT "Review_contentId_fkey" FOREIGN KEY ("contentId") REFERENCES "Content" ("id") ON DELETE SET NULL ON UPDATE CASCADE
     );`,
+    `CREATE TABLE IF NOT EXISTS "ReviewMethod" (
+      "reviewId" TEXT NOT NULL PRIMARY KEY,
+      "method" TEXT NOT NULL DEFAULT 'QUESTOES',
+      CONSTRAINT "ReviewMethod_reviewId_fkey" FOREIGN KEY ("reviewId") REFERENCES "Review" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    );`,
     `CREATE TABLE IF NOT EXISTS "StudyCycle" (
       "id" TEXT NOT NULL PRIMARY KEY,
       "userId" TEXT NOT NULL,

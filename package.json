@@ -1,6 +1,6 @@
 {
   "name": "aprovado-desktop",
-  "version": "2.4.2",
+  "version": "2.5.0",
   "description": "Gerenciador de estudos desktop com banco local e atualizações automáticas",
   "author": "Xenoinfo007",
   "main": "electron/main.cjs",

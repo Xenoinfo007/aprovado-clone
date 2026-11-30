@@ -12,19 +12,10 @@ import {
   Volume2,
   VolumeX,
   BellRing,
+  Palette,
 } from 'lucide-react';
 import { useStudy } from '../../context/StudyContext';
-
-const STUDY_TYPES = [
-  { value: 'VIDEO', label: 'Videoaula' },
-  { value: 'LEITURA', label: 'Leitura / PDF' },
-  { value: 'QUESTOES', label: 'Questões' },
-  { value: 'REVISAO', label: 'Revisão' },
-  { value: 'RESUMO', label: 'Resumo' },
-  { value: 'AULA', label: 'Aula Presencial' },
-];
-
-const QUICK_COLORS = ['#5252D4', '#CC2947', '#10B981', '#F59E0B', '#3B82F6', '#8B5CF6'];
+import { STUDY_METHODS } from '../../utils/studyConstants';
 
 let sharedAudioCtx = null;
 
@@ -139,7 +130,7 @@ export default function StudyTimerBar() {
 
   const [showNewSubject, setShowNewSubject] = useState(false);
   const [newSubName, setNewSubName] = useState('');
-  const [newSubColor, setNewSubColor] = useState(QUICK_COLORS[0]);
+  const [newSubColor, setNewSubColor] = useState('#5252D4');
 
   const intervalRef = useRef(null);
   const soundEnabledRef = useRef(soundEnabled);
@@ -468,6 +459,7 @@ export default function StudyTimerBar() {
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setShowSaveModal(false)}
                 className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
               >
@@ -478,14 +470,14 @@ export default function StudyTimerBar() {
             <form onSubmit={handleSaveTimedActivity} className="p-5 space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-600 mb-1">
-                  Tipo de Estudo
+                  Método de Estudo
                 </label>
                 <select
                   value={studyType}
                   onChange={(e) => setStudyType(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white text-gray-800"
                 >
-                  {STUDY_TYPES.map((t) => (
+                  {STUDY_METHODS.map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
                     </option>
@@ -560,6 +552,7 @@ export default function StudyTimerBar() {
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-200">
               <h3 className="text-base font-medium text-gray-800">Nova Matéria</h3>
               <button
+                type="button"
                 onClick={() => setShowNewSubject(false)}
                 className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
               >
@@ -580,20 +573,26 @@ export default function StudyTimerBar() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1.5">Cor</label>
-                <div className="flex items-center gap-2">
-                  {QUICK_COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setNewSubColor(c)}
-                      className={`color-swatch w-6 h-6 rounded-full ${
-                        newSubColor === c ? 'ring-2 ring-offset-2 ring-gray-700 scale-110' : ''
-                      }`}
-                      style={{ backgroundColor: c }}
+                <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                  Paleta de Cor
+                </label>
+                <label className="flex items-center justify-between bg-gray-50 border border-gray-300 hover:border-[#5252D4] rounded-lg px-3 py-2 cursor-pointer transition-colors">
+                  <span className="flex items-center gap-2 text-xs text-gray-600">
+                    <Palette size={14} className="text-gray-500" />
+                    Escolher cor da matéria
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] uppercase text-gray-500">
+                      {newSubColor}
+                    </span>
+                    <input
+                      type="color"
+                      value={newSubColor}
+                      onChange={(e) => setNewSubColor(e.target.value)}
+                      className="w-8 h-6 p-0 border-0 bg-transparent cursor-pointer"
                     />
-                  ))}
-                </div>
+                  </span>
+                </label>
               </div>
               <div className="flex justify-end gap-2">
                 <button

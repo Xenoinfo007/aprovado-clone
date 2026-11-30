@@ -24,6 +24,14 @@ const STUDY_TYPE_LABELS = {
   REVISAO: 'Revisão',
   RESUMO: 'Resumo',
   AULA: 'Aula Presencial',
+  LEI_SECA: 'Lei Seca',
+  DOUTRINA: 'Doutrina',
+  JURISPRUDENCIA: 'Jurisprudência',
+  SIMULADO: 'Simulado',
+  FLASHCARDS: 'Flashcards',
+  MAPA_MENTAL: 'Mapa Mental',
+  DISCURSIVA: 'Discursiva / Redação',
+  AUDIO: 'Áudio / Podcast',
 };
 
 const PT_MONTHS = {
@@ -112,6 +120,30 @@ function mapStudyType(rawValue) {
   if (!raw) return { code: 'VIDEO', customLabel: null };
 
   const norm = normalizeText(raw);
+  if (norm.includes('lei seca') || norm.includes('legislac') || norm.includes('codigo')) {
+    return { code: 'LEI_SECA', customLabel: null };
+  }
+  if (norm.includes('doutrin')) {
+    return { code: 'DOUTRINA', customLabel: null };
+  }
+  if (norm.includes('jurisprud') || norm.includes('informativ') || norm.includes('sumul')) {
+    return { code: 'JURISPRUDENCIA', customLabel: null };
+  }
+  if (norm.includes('simulad')) {
+    return { code: 'SIMULADO', customLabel: null };
+  }
+  if (norm.includes('flashcard') || norm.includes('anki')) {
+    return { code: 'FLASHCARDS', customLabel: null };
+  }
+  if (norm.includes('mapa') || norm.includes('mental') || norm.includes('esquema')) {
+    return { code: 'MAPA_MENTAL', customLabel: null };
+  }
+  if (norm.includes('discursiv') || norm.includes('redac') || norm.includes('peca')) {
+    return { code: 'DISCURSIVA', customLabel: null };
+  }
+  if (norm.includes('audio') || norm.includes('podcast')) {
+    return { code: 'AUDIO', customLabel: null };
+  }
   if (norm.includes('video') || norm.includes('youtube') || norm.includes('gravad')) {
     return { code: 'VIDEO', customLabel: null };
   }
@@ -120,44 +152,24 @@ function mapStudyType(rawValue) {
     norm.includes('pdf') ||
     norm.includes('livro') ||
     norm.includes('apostila') ||
-    norm.includes('lei seca') ||
     norm.includes('artigo') ||
     norm.includes('texto')
   ) {
-    return {
-      code: 'LEITURA',
-      customLabel: norm.includes('lei seca') ? raw : null,
-    };
+    return { code: 'LEITURA', customLabel: null };
   }
   if (
     norm.includes('quest') ||
     norm.includes('exerc') ||
-    norm.includes('simulad') ||
     norm.includes('prova') ||
     norm.includes('banca')
   ) {
-    return {
-      code: 'QUESTOES',
-      customLabel: norm.includes('simulad') ? raw : null,
-    };
+    return { code: 'QUESTOES', customLabel: null };
   }
-  if (norm.includes('revis') || norm.includes('flashcard') || norm.includes('anki')) {
-    return {
-      code: 'REVISAO',
-      customLabel: norm.includes('flashcard') || norm.includes('anki') ? raw : null,
-    };
+  if (norm.includes('revis')) {
+    return { code: 'REVISAO', customLabel: null };
   }
-  if (
-    norm.includes('resumo') ||
-    norm.includes('mapa') ||
-    norm.includes('esquema') ||
-    norm.includes('fichamento') ||
-    norm.includes('caderno')
-  ) {
-    return {
-      code: 'RESUMO',
-      customLabel: norm.includes('mapa') || norm.includes('esquema') ? raw : null,
-    };
+  if (norm.includes('resumo') || norm.includes('fichamento') || norm.includes('caderno')) {
+    return { code: 'RESUMO', customLabel: null };
   }
   if (
     norm.includes('aula') ||
