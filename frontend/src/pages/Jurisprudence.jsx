@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Gavel,
   RefreshCw,
   Search,
-  ExternalLink,
   CheckCircle2,
   Circle,
   Plus,
@@ -12,20 +12,18 @@ import {
   Scale,
   Trash2,
   X,
-  StickyNote,
-  Save,
   Bell,
   BellRing,
   DownloadCloud,
   Sparkles,
   FileText,
   CalendarClock,
-  ZoomIn,
-  ZoomOut,
   Check,
+  ChevronDown,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useStudy } from '../context/StudyContext';
+import ArticleReaderModal from '../components/common/ArticleReaderModal';
 
 const LEGAL_AREAS = [
   'Direito Constitucional',
@@ -42,6 +40,9 @@ const LEGAL_AREAS = [
   'Direito Ambiental',
   'Direito Eleitoral',
 ];
+
+const INITIAL_VISIBLE = 30;
+const VISIBLE_STEP = 30;
 
 function formatDateBR(iso) {
   const dt = new Date(iso);
@@ -78,24 +79,21 @@ export default function Jurisprudence() {
   const [syncingSumulas, setSyncingSumulas] = useState(false);
   const [syncMessage, setSyncMessage] = useState(null);
 
-  // Sub-aba ativa: 'todas' | 'sumulas' | 'decisoes' | 'dizerodireito' | 'pauta'
   const [activeView, setActiveView] = useState('todas');
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE);
 
-  // Filtros
-  const [courtFilter, setCourtFilter] = useState(''); // '' | 'STF' | 'STJ'
+  const [courtFilter, setCourtFilter] = useState('');
   const [areaFilter, setAreaFilter] = useState('');
   const [topicFilter, setTopicFilter] = useState('');
-  const [readFilter, setReadFilter] = useState(''); // '' | 'unread' | 'read'
+  const [readFilter, setReadFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Leitor de Teor Completo no próprio app
+  // Leitor editorial (Portal)
   const [readerItem, setReaderItem] = useState(null);
   const [loadingReader, setLoadingReader] = useState(false);
-  const [readerFontSize, setReaderFontSize] = useState(14);
-  const [readerNoteDraft, setReaderNoteDraft] = useState('');
   const [savingReaderNote, setSavingReaderNote] = useState(false);
 
-  // Modal de cadastro manual
+  // Modal de cadastro manual (Portal)
   const [showAddModal, setShowAddModal] = useState(false);
   const [formCourt, setFormCourt] = useState('STJ');
   const [formKind, setFormKind] = useState('SUMULA');
@@ -114,7 +112,7 @@ export default function Jurisprudence() {
       topic: topicFilter || undefined,
       readStatus: readFilter || undefined,
       q: searchQuery.trim() || undefined,
-      limit: 240,
+      limit: 500,
     };
 
     if (activeView === 'sumulas') params.kind = 'SUMULA';
@@ -140,6 +138,7 @@ export default function Jurisprudence() {
   }, [queryFilters]);
 
   useEffect(() => {
+    setVisibleCount(INITIAL_VISIBLE);
     fetchJurisprudence();
   }, [fetchJurisprudence]);
 
@@ -153,10 +152,10 @@ export default function Jurisprudence() {
 
       const msgParts = [];
       if (data.syncedDizerODireito > 0) {
-        msgParts.push(`${data.syncedDizerODireito} post(s) completos do Dizer o Direito`);
+        msgParts.push(`${data.syncedDizerODireito} decisões comentadas do Dizer o Direito (todas as áreas)`);
       }
       if (data.syncedDecisions > 0) {
-        msgParts.push(`${data.syncedDecisions} decisão(ões) do STF/STJ`);
+        msgParts.push(`${data.syncedDecisions} decisões oficiais do STF/STJ`);
       }
       if (data.syncedPautas > 0) {
         msgParts.push(`${data.syncedPautas} julgamento(s) em pauta`);
@@ -164,7 +163,7 @@ export default function Jurisprudence() {
 
       setSyncMessage({
         type: 'success',
-        text: `Sincronização concluída: ${msgParts.join(', ') || 'base já atualizada'}.`,
+        text: `Base atualizada: ${msgParts.join(', ') || 'base já atualizada'}.`,
       });
 
       if (Array.isArray(data.newPautaTitles) && data.newPautaTitles.length > 0) {
@@ -191,26 +190,24 @@ export default function Jurisprudence() {
       const { data } = await api.post('/jurisprudence/sync-sumulas');
       await fetchJurisprudence();
       setSyncMessage({
-        type: data.totalImported > 0 ? 'success' : 'error',
+        type: 'success',
         text:
           data.totalImported > 0
-            ? `Súmulas oficiais atualizadas! ${data.stfCount || 0} do STF e ${data.stjCount || 0} do STJ salvas com enunciado completo offline.`
-            : `Não foi possível baixar novas súmulas dos portais oficiais agora (${(data.errors || []).join('; ') || 'verifique a internet'}).`,
+            ? `Súmulas sincronizadas! ${data.totalImported} súmulas atualizadas (total de ${data.totalSumulasInDb || facets.totals.sumula} súmulas disponíveis offline).`
+            : `Base offline validada (${data.totalSumulasInDb || facets.totals.sumula} súmulas do STF e STJ disponíveis para leitura).`,
       });
     } catch (err) {
       setSyncMessage({
         type: 'error',
-        text: err.response?.data?.error || 'Erro ao baixar súmulas oficiais.',
+        text: err.response?.data?.error || 'Erro ao sincronizar súmulas.',
       });
     } finally {
       setSyncingSumulas(false);
     }
   };
 
-  // Abre o leitor completo direto dentro do app (puxa teor oficial do site caso ainda não esteja no cache)
   const handleOpenReader = async (item) => {
     setReaderItem(item);
-    setReaderNoteDraft(item.notes || '');
 
     if (item.kind === 'SUMULA' || (item.fullContent && item.fullContent.length >= 350)) {
       return;
@@ -268,12 +265,12 @@ export default function Jurisprudence() {
     }
   };
 
-  const handleSaveReaderNote = async () => {
+  const handleSaveReaderNote = async (noteText) => {
     if (!readerItem || savingReaderNote) return;
     setSavingReaderNote(true);
     try {
       const { data } = await api.patch(`/jurisprudence/${readerItem.id}`, {
-        notes: readerNoteDraft,
+        notes: noteText,
       });
       setReaderItem(data);
       setItems((prev) => prev.map((it) => (it.id === data.id ? data : it)));
@@ -356,6 +353,31 @@ export default function Jurisprudence() {
     }
   };
 
+  const visibleItems = items.slice(0, visibleCount);
+  const remainingItems = Math.max(0, items.length - visibleCount);
+
+  const readerBadges = useMemo(() => {
+    if (!readerItem) return [];
+    const list = [
+      {
+        label: readerItem.court,
+        className:
+          readerItem.court === 'STF'
+            ? 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-indigo-600 text-white'
+            : 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white',
+      },
+      {
+        label: readerItem.area,
+        className:
+          'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-[#5252D4] border border-indigo-200',
+      },
+    ];
+    if (readerItem.referenceCode && readerItem.referenceCode !== 'Dizer o Direito') {
+      list.push({ label: readerItem.referenceCode });
+    }
+    return list;
+  }, [readerItem]);
+
   return (
     <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 space-y-5">
       {/* Cabeçalho */}
@@ -366,7 +388,7 @@ export default function Jurisprudence() {
             Jurisprudência, Súmulas e Pautas (STF / STJ)
           </h2>
           <p className="text-xs text-gray-400 mt-0.5">
-            Leia o teor completo das decisões oficiais, todas as súmulas do STF/STJ e os comentários do Dizer o Direito diretamente aqui no app.
+            Decisões do STF e STJ em todas as áreas do Direito, súmulas oficiais e comentários do Dizer o Direito com leitura completa no app.
           </p>
         </div>
 
@@ -378,7 +400,7 @@ export default function Jurisprudence() {
             className="bg-[#5252D4] hover:bg-[#4343B8] disabled:opacity-60 text-white text-xs font-semibold px-4 py-2 rounded-full flex items-center gap-1.5 shadow-sm"
           >
             <RefreshCw size={13} className={syncing ? 'animate-spin' : ''} />
-            {syncing ? 'Sincronizando...' : 'Atualizar Decisões, Pautas e Dizer o Direito'}
+            {syncing ? 'Captando decisões...' : 'Atualizar Decisões (Todas as Áreas)'}
           </button>
 
           <button
@@ -386,10 +408,10 @@ export default function Jurisprudence() {
             disabled={syncingSumulas}
             onClick={handleSyncOfficialSumulas}
             className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold px-4 py-2 rounded-full flex items-center gap-1.5 shadow-sm"
-            title="Importar todas as súmulas oficiais dos portais do STF e STJ (Dados Abertos)"
+            title="Sincronizar súmulas oficiais e súmulas comentadas do STF e STJ"
           >
             <DownloadCloud size={14} className={syncingSumulas ? 'animate-bounce' : ''} />
-            {syncingSumulas ? 'Baixando Súmulas...' : 'Baixar Súmulas Oficiais (STF/STJ)'}
+            {syncingSumulas ? 'Baixando Súmulas...' : 'Sincronizar Súmulas (STF/STJ)'}
           </button>
 
           <button
@@ -403,12 +425,12 @@ export default function Jurisprudence() {
         </div>
       </div>
 
-      {/* Banner de Notificação de Decisões em Pauta (Para Serem Julgadas) */}
+      {/* Banner de Decisões em Pauta (visual limpo em slate/branco, sem amarelo) */}
       {upcomingAlerts.length > 0 && activeView !== 'pauta' && (
-        <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-xl p-4 space-y-2.5">
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-amber-900">
-              <BellRing size={16} className="text-amber-600 shrink-0" />
+            <div className="flex items-center gap-2 text-slate-800">
+              <BellRing size={15} className="text-[#5252D4] shrink-0" />
               <span className="text-xs font-bold uppercase tracking-wide">
                 Decisões em Pauta para Julgamento ({facets.totals.pauta})
               </span>
@@ -416,31 +438,31 @@ export default function Jurisprudence() {
             <button
               type="button"
               onClick={() => setActiveView('pauta')}
-              className="text-xs font-bold text-amber-800 hover:underline"
+              className="text-xs font-bold text-[#5252D4] hover:underline"
             >
               Ver todas as pautas →
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {upcomingAlerts.slice(0, 2).map((pauta) => (
               <button
                 key={pauta.id}
                 type="button"
                 onClick={() => handleOpenReader(pauta)}
-                className="text-left bg-white/90 hover:bg-white border border-amber-200/80 rounded-lg px-3 py-2 transition-colors"
+                className="text-left bg-white hover:border-indigo-300 border border-slate-200 rounded-lg px-3.5 py-2.5 transition-colors"
               >
                 <div className="flex items-center justify-between gap-2 text-[10px]">
-                  <span className="font-extrabold text-amber-800">
+                  <span className="font-bold text-[#5252D4]">
                     {pauta.court} {pauta.referenceCode ? `• ${pauta.referenceCode}` : ''} • {pauta.area}
                   </span>
                   {pauta.scheduledDate && (
-                    <span className="bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded-full">
+                    <span className="bg-slate-100 text-slate-700 font-semibold px-2 py-0.5 rounded-full">
                       {pauta.scheduledDate}
                     </span>
                   )}
                 </div>
-                <p className="text-xs font-semibold text-gray-800 line-clamp-1 mt-0.5">
+                <p className="text-xs font-semibold text-gray-800 line-clamp-1 mt-1">
                   {pauta.title}
                 </p>
               </button>
@@ -464,14 +486,14 @@ export default function Jurisprudence() {
         </div>
       )}
 
-      {/* Abas Principais da Jurisprudência (com destaque especial para Dizer o Direito e Em Pauta) */}
+      {/* Abas Principais da Jurisprudência */}
       <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 pb-3">
         {[
           { id: 'todas', label: 'Todas', count: facets.totals.all, icon: Scale, accent: 'bg-slate-900 text-white' },
-          { id: 'sumulas', label: 'Súmulas Oficiais', count: facets.totals.sumula, icon: BookOpen, accent: 'bg-amber-600 text-white' },
-          { id: 'decisoes', label: 'Decisões (Teor)', count: facets.totals.decisao, icon: FileText, accent: 'bg-sky-600 text-white' },
+          { id: 'sumulas', label: 'Súmulas Oficiais', count: facets.totals.sumula, icon: BookOpen, accent: 'bg-slate-800 text-white' },
+          { id: 'decisoes', label: 'Decisões (Teor)', count: facets.totals.decisao, icon: FileText, accent: 'bg-sky-700 text-white' },
           { id: 'dizerodireito', label: 'Dizer o Direito', count: facets.totals.dizerODireito, icon: Sparkles, accent: 'bg-gradient-to-r from-[#5252D4] to-[#7C3AED] text-white' },
-          { id: 'pauta', label: 'Em Pauta (A Julgar)', count: facets.totals.pauta, icon: Bell, accent: 'bg-orange-600 text-white' },
+          { id: 'pauta', label: 'Em Pauta (A Julgar)', count: facets.totals.pauta, icon: Bell, accent: 'bg-indigo-700 text-white' },
         ].map((tab) => {
           const TabIcon = tab.icon;
           const active = activeView === tab.id;
@@ -501,7 +523,6 @@ export default function Jurisprudence() {
           );
         })}
 
-        {/* Filtro rápido STF / STJ */}
         <div className="ml-auto flex items-center gap-1 bg-slate-100 p-1 rounded-full">
           {[
             { id: '', label: 'STF + STJ' },
@@ -605,10 +626,10 @@ export default function Jurisprudence() {
         </div>
       )}
 
-      {/* Lista de Súmulas, Teores de Decisões, Dizer o Direito e Pautas */}
+      {/* Lista de Súmulas, Decisões, Dizer o Direito e Pautas (sem fundo amarelo!) */}
       {loading ? (
         <p className="text-center text-xs text-gray-400 py-12">Carregando jurisprudência...</p>
-      ) : items.length === 0 ? (
+      ) : visibleItems.length === 0 ? (
         <div className="text-center py-12 space-y-3 border border-dashed border-gray-200 rounded-xl">
           <Scale size={30} className="mx-auto text-gray-300" />
           <p className="text-sm text-gray-500">Nenhum registro encontrado com estes filtros.</p>
@@ -618,22 +639,13 @@ export default function Jurisprudence() {
               onClick={handleSyncDecisions}
               className="bg-[#5252D4] text-white text-xs font-semibold px-4 py-2 rounded-full"
             >
-              Atualizar Decisões, Pautas e Dizer o Direito
+              Atualizar Decisões (Todas as Áreas)
             </button>
-            {activeView === 'sumulas' && (
-              <button
-                type="button"
-                onClick={handleSyncOfficialSumulas}
-                className="bg-emerald-600 text-white text-xs font-semibold px-4 py-2 rounded-full"
-              >
-                Baixar Súmulas Oficiais (STF/STJ)
-              </button>
-            )}
           </div>
         </div>
       ) : (
         <div className="space-y-3">
-          {items.map((item) => {
+          {visibleItems.map((item) => {
             const isDizerODireito = item.sourceName === 'Dizer o Direito';
             const isPauta = item.kind === 'PAUTA';
             const isSumula = item.kind === 'SUMULA';
@@ -645,13 +657,10 @@ export default function Jurisprudence() {
                   item.isRead
                     ? 'bg-emerald-50/30 border-emerald-200'
                     : isDizerODireito
-                    ? 'bg-indigo-50/25 border-indigo-200 hover:border-[#5252D4]'
-                    : isPauta
-                    ? 'bg-amber-50/35 border-amber-200 hover:border-amber-400'
-                    : 'bg-white border-gray-200 hover:border-indigo-200'
+                    ? 'bg-white border-indigo-200/80 hover:border-[#5252D4]'
+                    : 'bg-white border-gray-200 hover:border-slate-300'
                 }`}
               >
-                {/* Linha de Badges */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span
@@ -674,9 +683,9 @@ export default function Jurisprudence() {
                     <span
                       className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
                         isSumula
-                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          ? 'bg-slate-100 text-slate-800 border-slate-300'
                           : isPauta
-                          ? 'bg-orange-100 text-orange-800 border-orange-300'
+                          ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
                           : 'bg-sky-50 text-sky-800 border-sky-200'
                       }`}
                     >
@@ -698,7 +707,7 @@ export default function Jurisprudence() {
                     </span>
 
                     {isPauta && item.scheduledDate && (
-                      <span className="text-[10px] font-bold text-orange-900 bg-orange-100 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                      <span className="text-[10px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
                         <CalendarClock size={10} />
                         {item.scheduledDate}
                       </span>
@@ -708,7 +717,6 @@ export default function Jurisprudence() {
                   <span className="text-[11px] text-gray-400">{formatDateBR(item.publishedAt)}</span>
                 </div>
 
-                {/* Título (clicável para abrir o leitor completo dentro do app) */}
                 <button
                   type="button"
                   onClick={() => handleOpenReader(item)}
@@ -719,14 +727,12 @@ export default function Jurisprudence() {
                   </h3>
                 </button>
 
-                {/* Enunciado integral (para súmulas) ou resumo da tese/decisão */}
                 {item.summary && (
                   <p className="text-xs text-gray-600 leading-relaxed whitespace-pre-line line-clamp-4">
                     {item.summary}
                   </p>
                 )}
 
-                {/* Conteúdos / Temas Tratados */}
                 {item.topics?.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                     <span className="text-[10px] font-semibold text-gray-400 flex items-center gap-1">
@@ -751,12 +757,11 @@ export default function Jurisprudence() {
                 )}
 
                 {item.notes && (
-                  <p className="text-xs italic text-amber-900 bg-amber-50/70 border border-amber-200/80 rounded-lg px-3 py-2">
+                  <p className="text-xs italic text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
                     <strong>Minha anotação:</strong> {item.notes}
                   </p>
                 )}
 
-                {/* Barra de Ações (ação principal = Ler Teor Completo NO APP) */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -803,8 +808,8 @@ export default function Jurisprudence() {
                           onClick={() => handleToggleNotify(item)}
                           className={`text-xs font-semibold px-3 py-1.5 rounded-full flex items-center gap-1 ${
                             item.notifyEnabled
-                              ? 'bg-amber-500 text-white'
-                              : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
+                              ? 'bg-[#5252D4] text-white'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                           }`}
                         >
                           <Bell size={12} />
@@ -834,322 +839,198 @@ export default function Jurisprudence() {
               </article>
             );
           })}
+
+          {remainingItems > 0 && (
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={() => setVisibleCount((prev) => prev + VISIBLE_STEP)}
+                className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-5 py-2 rounded-full flex items-center gap-1.5"
+              >
+                <ChevronDown size={14} />
+                Carregar mais decisões ({remainingItems} restantes)
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* MODAL LEITOR INTEGRAL NO PRÓPRIO APP (Teor Oficial / Enunciado / Dizer o Direito) */}
-      {readerItem && (
-        <div className="modal-backdrop fixed inset-0 bg-slate-900/70 z-50 flex items-center justify-center p-4">
-          <div className="modal-panel bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
-            {/* Topo do Leitor */}
-            <div className="px-6 py-4 border-b border-gray-200 bg-slate-50 flex items-start justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
-                      readerItem.court === 'STF'
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-emerald-600 text-white'
-                    }`}
-                  >
-                    {readerItem.court}
-                  </span>
-                  <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-indigo-100 text-[#5252D4]">
-                    {readerItem.sourceName}
-                  </span>
-                  {readerItem.referenceCode && (
-                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-gray-200 text-gray-800">
-                      {readerItem.referenceCode}
-                    </span>
-                  )}
-                  <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-white border border-gray-200 text-gray-700">
-                    {readerItem.area}
-                  </span>
-                  <span className="text-[11px] text-gray-400">
-                    {formatDateBR(readerItem.publishedAt)}
-                  </span>
-                </div>
-                <h3 className="text-base font-bold text-gray-900 leading-snug">
-                  {readerItem.title}
-                </h3>
-              </div>
+      {/* Leitor Editorial (Portal direto no document.body) */}
+      <ArticleReaderModal
+        isOpen={Boolean(readerItem)}
+        onClose={() => setReaderItem(null)}
+        title={readerItem?.title || ''}
+        sourceName={readerItem?.sourceName || ''}
+        subtitleBadges={readerBadges}
+        publishedAt={readerItem?.publishedAt}
+        topics={readerItem?.topics || []}
+        content={readerItem?.fullContent || readerItem?.summary || ''}
+        loading={loadingReader}
+        loadingText="Extraindo o teor completo da decisão diretamente da fonte oficial..."
+        url={readerItem?.url || ''}
+        isRead={Boolean(readerItem?.isRead)}
+        onToggleRead={readerItem ? () => handleToggleRead(readerItem) : undefined}
+        onRegisterStudy={readerItem ? () => handleRegisterStudy(readerItem) : undefined}
+        noteValue={readerItem?.notes || ''}
+        onSaveNote={handleSaveReaderNote}
+        savingNote={savingReaderNote}
+      />
 
-              <div className="flex items-center gap-1 shrink-0">
+      {/* Modal Adicionar Súmula / Decisão / Pauta (via Portal) */}
+      {showAddModal &&
+        createPortal(
+          <div
+            className="modal-backdrop fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-[3px] flex items-center justify-center p-4"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShowAddModal(false);
+            }}
+          >
+            <div className="modal-panel reader-modal-shadow bg-white rounded-2xl w-full max-w-lg overflow-hidden border border-slate-200">
+              <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+                <h3 className="text-base font-semibold text-gray-800">
+                  Adicionar Súmula, Decisão ou Pauta
+                </h3>
                 <button
                   type="button"
-                  onClick={() => setReaderFontSize((s) => Math.max(12, s - 1))}
-                  className="p-1.5 rounded-full text-gray-500 hover:bg-gray-200"
-                  title="Diminuir fonte"
-                >
-                  <ZoomOut size={15} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReaderFontSize((s) => Math.min(20, s + 1))}
-                  className="p-1.5 rounded-full text-gray-500 hover:bg-gray-200"
-                  title="Aumentar fonte"
-                >
-                  <ZoomIn size={15} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReaderItem(null)}
-                  className="p-1.5 rounded-full text-gray-500 hover:bg-gray-200"
-                  title="Fechar leitor"
+                  onClick={() => setShowAddModal(false)}
+                  className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
                 >
                   <X size={18} />
                 </button>
               </div>
-            </div>
 
-            {/* Corpo do Teor Completo */}
-            <div className="p-6 overflow-y-auto flex-1 space-y-5">
-              {readerItem.topics?.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {readerItem.topics.map((t) => (
-                    <span
-                      key={t}
-                      className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200"
+              <form onSubmit={handleCreateCustom} className="p-5 space-y-3.5 max-h-[80vh] overflow-y-auto">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">Tribunal</label>
+                    <select
+                      value={formCourt}
+                      onChange={(e) => setFormCourt(e.target.value)}
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
                     >
-                      {t}
-                    </span>
-                  ))}
+                      <option value="STF">STF</option>
+                      <option value="STJ">STJ</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">Tipo</label>
+                    <select
+                      value={formKind}
+                      onChange={(e) => setFormKind(e.target.value)}
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
+                    >
+                      <option value="SUMULA">Súmula Oficial</option>
+                      <option value="DECISAO">Decisão / Julgado</option>
+                      <option value="PAUTA">Em Pauta (A Julgar)</option>
+                    </select>
+                  </div>
                 </div>
-              )}
 
-              {loadingReader ? (
-                <div className="py-12 text-center space-y-2">
-                  <RefreshCw size={22} className="mx-auto animate-spin text-[#5252D4]" />
-                  <p className="text-xs text-gray-500">
-                    Extraindo o teor completo da decisão diretamente da fonte oficial...
-                  </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">
+                      Referência (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex.: Súmula 650 STJ ou REsp 1990..."
+                      value={formRefCode}
+                      onChange={(e) => setFormRefCode(e.target.value)}
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">
+                      Área do Direito
+                    </label>
+                    <select
+                      value={formArea}
+                      onChange={(e) => setFormArea(e.target.value)}
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
+                    >
+                      {LEGAL_AREAS.map((a) => (
+                        <option key={a} value={a}>
+                          {a}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-              ) : (
-                <div
-                  className="text-gray-800 leading-relaxed whitespace-pre-line font-normal bg-slate-50/70 border border-slate-200/80 rounded-xl p-5"
-                  style={{ fontSize: `${readerFontSize}px` }}
-                >
-                  {readerItem.fullContent || readerItem.summary || 'Sem conteúdo textual disponível.'}
-                </div>
-              )}
 
-              {/* Anotação Pessoal direto no Leitor */}
-              <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4 space-y-2">
-                <label className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                  <StickyNote size={13} />
-                  Suas anotações / pegadinhas de prova sobre este julgado:
-                </label>
-                <textarea
-                  rows={3}
-                  value={readerNoteDraft}
-                  onChange={(e) => setReaderNoteDraft(e.target.value)}
-                  placeholder="Ex.: Atenção à exceção fixada pelo tribunal ou diferença entre STF e STJ..."
-                  className="w-full border border-amber-300 rounded-lg px-3 py-2 text-xs bg-white"
-                />
-                <div className="flex justify-end">
+                {formKind === 'PAUTA' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-600 mb-1">
+                      Data prevista do julgamento
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex.: 04/12/2026 ou Próxima sessão plenária"
+                      value={formScheduledDate}
+                      onChange={(e) => setFormScheduledDate(e.target.value)}
+                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">Título *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Título objetivo da súmula, decisão ou pauta"
+                    value={formTitle}
+                    onChange={(e) => setFormTitle(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">
+                    Conteúdos tratados (separados por vírgula)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ex.: Prisão Preventiva, Busca Domiciliar, Nulidades"
+                    value={formTopicsText}
+                    onChange={(e) => setFormTopicsText(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-600 mb-1">
+                    Enunciado / Teor Completo da Decisão
+                  </label>
+                  <textarea
+                    rows={5}
+                    placeholder="Cole aqui o enunciado da súmula ou o teor completo da decisão..."
+                    value={formFullContent}
+                    onChange={(e) => setFormFullContent(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
                   <button
                     type="button"
-                    disabled={savingReaderNote}
-                    onClick={handleSaveReaderNote}
-                    className="bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-semibold px-3.5 py-1.5 rounded-full flex items-center gap-1"
+                    onClick={() => setShowAddModal(false)}
+                    className="bg-white border border-gray-300 text-gray-700 text-xs font-medium px-4 py-1.5 rounded-full"
                   >
-                    <Save size={12} />
-                    {savingReaderNote ? 'Salvando...' : 'Salvar anotação'}
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingNew}
+                    className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-semibold px-5 py-1.5 rounded-full"
+                  >
+                    {savingNew ? 'Salvando...' : 'Salvar'}
                   </button>
                 </div>
-              </div>
+              </form>
             </div>
-
-            {/* Rodapé do Leitor */}
-            <div className="px-6 py-3.5 border-t border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleToggleRead(readerItem)}
-                  className={`text-xs font-semibold px-3.5 py-1.5 rounded-full flex items-center gap-1.5 ${
-                    readerItem.isRead
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-white border border-gray-300 text-gray-700 hover:bg-gray-100'
-                  }`}
-                >
-                  {readerItem.isRead ? <CheckCircle2 size={13} /> : <Circle size={13} />}
-                  {readerItem.isRead ? 'Marcada como estudada' : 'Marcar como estudada'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleRegisterStudy(readerItem)}
-                  className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-semibold px-4 py-1.5 rounded-full flex items-center gap-1.5"
-                >
-                  <BookOpen size={13} />
-                  Registrar leitura no histórico
-                </button>
-              </div>
-
-              {readerItem.url && (
-                <a
-                  href={readerItem.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[11px] text-gray-500 hover:text-[#5252D4] inline-flex items-center gap-1"
-                >
-                  Referência original
-                  <ExternalLink size={11} />
-                </a>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Adicionar Súmula / Decisão / Pauta Manualmente */}
-      {showAddModal && (
-        <div className="modal-backdrop fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="modal-panel bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
-              <h3 className="text-base font-semibold text-gray-800">
-                Adicionar Súmula, Decisão ou Pauta
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateCustom} className="p-5 space-y-3.5 max-h-[80vh] overflow-y-auto">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">Tribunal</label>
-                  <select
-                    value={formCourt}
-                    onChange={(e) => setFormCourt(e.target.value)}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
-                  >
-                    <option value="STF">STF</option>
-                    <option value="STJ">STJ</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">Tipo</label>
-                  <select
-                    value={formKind}
-                    onChange={(e) => setFormKind(e.target.value)}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
-                  >
-                    <option value="SUMULA">Súmula Oficial</option>
-                    <option value="DECISAO">Decisão / Julgado</option>
-                    <option value="PAUTA">Em Pauta (A Julgar)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">
-                    Referência (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex.: Súmula 650 STJ ou REsp 1990..."
-                    value={formRefCode}
-                    onChange={(e) => setFormRefCode(e.target.value)}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">
-                    Área do Direito
-                  </label>
-                  <select
-                    value={formArea}
-                    onChange={(e) => setFormArea(e.target.value)}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white"
-                  >
-                    {LEGAL_AREAS.map((a) => (
-                      <option key={a} value={a}>
-                        {a}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {formKind === 'PAUTA' && (
-                <div>
-                  <label className="block text-xs font-semibold text-gray-600 mb-1">
-                    Data prevista do julgamento
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex.: 04/12/2026 ou Próxima sessão plenária"
-                    value={formScheduledDate}
-                    onChange={(e) => setFormScheduledDate(e.target.value)}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">Título *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Título objetivo da súmula, decisão ou pauta"
-                  value={formTitle}
-                  onChange={(e) => setFormTitle(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">
-                  Conteúdos tratados (separados por vírgula)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ex.: Prisão Preventiva, Busca Domiciliar, Nulidades"
-                  value={formTopicsText}
-                  onChange={(e) => setFormTopicsText(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-gray-600 mb-1">
-                  Enunciado / Teor Completo da Decisão
-                </label>
-                <textarea
-                  rows={5}
-                  placeholder="Cole aqui o enunciado da súmula ou o teor completo da decisão..."
-                  value={formFullContent}
-                  onChange={(e) => setFormFullContent(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="bg-white border border-gray-300 text-gray-700 text-xs font-medium px-4 py-1.5 rounded-full"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingNew}
-                  className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-semibold px-5 py-1.5 rounded-full"
-                >
-                  {savingNew ? 'Salvando...' : 'Salvar'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

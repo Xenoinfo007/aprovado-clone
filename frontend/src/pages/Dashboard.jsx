@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Plus,
   Clock,
@@ -18,6 +19,7 @@ import { api } from '../services/api';
 import { useStudy } from '../context/StudyContext';
 import { formatDuration, formatTimeHHMM } from '../utils/formatters';
 import { getStudyMethodMeta } from '../utils/studyConstants';
+import ArticleReaderModal from '../components/common/ArticleReaderModal';
 
 const SHORT_DAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
@@ -593,162 +595,118 @@ export default function Dashboard() {
         )}
       </section>
 
-      {/* Modal de Leitura Integral do Artigo no próprio App */}
-      {previewArticle && (
-        <div className="modal-backdrop fixed inset-0 bg-slate-900/70 z-50 flex items-center justify-center p-4">
-          <div className="modal-panel bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 bg-slate-50">
-              <div className="flex items-center gap-2">
-                <span className="bg-indigo-100 text-[#5252D4] text-[11px] font-bold px-2.5 py-0.5 rounded-full">
-                  {previewArticle.sourceName}
-                </span>
-                <span className="text-xs text-gray-400">
-                  {formatShortDateBR(previewArticle.publishedAt)}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewArticle(null)}
-                className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-200"
-              >
-                <X size={18} />
-              </button>
-            </div>
+      {/* Leitor Editorial Profissional (estilo Dizer o Direito, via Portal) */}
+      <ArticleReaderModal
+        isOpen={Boolean(previewArticle)}
+        onClose={() => setPreviewArticle(null)}
+        title={previewArticle?.title || ''}
+        sourceName={previewArticle?.sourceName || ''}
+        publishedAt={previewArticle?.publishedAt}
+        topics={previewArticle?.categories || []}
+        content={previewArticle?.fullContent || previewArticle?.summary || ''}
+        loading={loadingFullArticle}
+        loadingText="Carregando texto completo para leitura..."
+        url={previewArticle?.url || ''}
+        onRegisterStudy={previewArticle ? () => handleLogArticleStudy(previewArticle) : undefined}
+      />
 
-            <div className="p-6 overflow-y-auto flex-1 space-y-4">
-              <h3 className="text-base font-bold text-gray-900 leading-snug">
-                {previewArticle.title}
-              </h3>
-
-              {loadingFullArticle ? (
-                <div className="py-10 text-center space-y-2">
-                  <RefreshCw size={20} className="mx-auto animate-spin text-[#5252D4]" />
-                  <p className="text-xs text-gray-500">Carregando texto completo...</p>
+      {/* Modal de Gerenciamento de Fontes RSS (via Portal) */}
+      {showSourcesModal &&
+        createPortal(
+          <div
+            className="modal-backdrop fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-[3px] flex items-center justify-center p-4"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShowSourcesModal(false);
+            }}
+          >
+            <div className="modal-panel reader-modal-shadow bg-white rounded-2xl w-full max-w-lg overflow-hidden border border-slate-200">
+              <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+                <div>
+                  <h3 className="text-base font-semibold text-gray-800">
+                    Fontes de Artigos e Decisões
+                  </h3>
+                  <p className="text-xs text-gray-400">
+                    Ative, desative ou adicione qualquer portal jurídico via link RSS.
+                  </p>
                 </div>
-              ) : (
-                <div className="text-sm text-gray-700 leading-relaxed whitespace-pre-line bg-slate-50/70 border border-slate-200/80 rounded-xl p-4">
-                  {previewArticle.fullContent ||
-                    previewArticle.summary ||
-                    'Conteúdo resumido indisponível.'}
-                </div>
-              )}
-            </div>
-
-            <div className="px-5 py-3.5 border-t border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => handleLogArticleStudy(previewArticle)}
-                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-1.5 rounded-full"
-              >
-                + Registrar leitura no histórico
-              </button>
-
-              {previewArticle.url && (
-                <a
-                  href={previewArticle.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs font-semibold text-gray-500 hover:text-[#5252D4] inline-flex items-center gap-1"
-                >
-                  Fonte original
-                  <ExternalLink size={12} />
-                </a>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal de Gerenciamento de Fontes RSS */}
-      {showSourcesModal && (
-        <div className="modal-backdrop fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="modal-panel bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
-              <div>
-                <h3 className="text-base font-semibold text-gray-800">
-                  Fontes de Artigos e Decisões
-                </h3>
-                <p className="text-xs text-gray-400">
-                  Ative, desative ou adicione qualquer portal jurídico via link RSS.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowSourcesModal(false)}
-                className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
-              <div className="space-y-2">
-                {sources.map((src) => (
-                  <div
-                    key={src.id}
-                    className="flex items-center justify-between gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg"
-                  >
-                    <label className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1">
-                      <input
-                        type="checkbox"
-                        checked={src.enabled}
-                        onChange={() => handleToggleSource(src)}
-                      />
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-gray-800 truncate">
-                          {src.name}{' '}
-                          <span className="text-[10px] font-normal text-gray-400">
-                            ({src.count || 0} salvos)
-                          </span>
-                        </p>
-                        <p className="text-[10px] text-gray-400 truncate">{src.url}</p>
-                      </div>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteSource(src)}
-                      className="text-gray-400 hover:text-[#CC2947] p-1"
-                      title="Remover fonte"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                ))}
-              </div>
-
-              <form
-                onSubmit={handleAddSource}
-                className="bg-indigo-50/60 border border-indigo-200/80 rounded-xl p-3.5 space-y-2.5"
-              >
-                <p className="text-xs font-bold text-[#5252D4]">Adicionar outro site (RSS)</p>
-                <input
-                  type="text"
-                  required
-                  placeholder="Nome do portal (ex.: JOTA, Informativo...)"
-                  value={newSourceName}
-                  onChange={(e) => setNewSourceName(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white"
-                />
-                <input
-                  type="url"
-                  required
-                  placeholder="URL do feed RSS (ex.: https://...)"
-                  value={newSourceUrl}
-                  onChange={(e) => setNewSourceUrl(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white"
-                />
                 <button
-                  type="submit"
-                  disabled={addingSource}
-                  className="bg-[#5252D4] hover:bg-[#4343B8] disabled:opacity-60 text-white text-xs font-semibold px-4 py-1.5 rounded-full"
+                  type="button"
+                  onClick={() => setShowSourcesModal(false)}
+                  className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
                 >
-                  {addingSource ? 'Adicionando...' : '+ Adicionar Fonte'}
+                  <X size={18} />
                 </button>
-              </form>
+              </div>
+
+              <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+                <div className="space-y-2">
+                  {sources.map((src) => (
+                    <div
+                      key={src.id}
+                      className="flex items-center justify-between gap-2 p-2.5 bg-gray-50 border border-gray-200 rounded-lg"
+                    >
+                      <label className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1">
+                        <input
+                          type="checkbox"
+                          checked={src.enabled}
+                          onChange={() => handleToggleSource(src)}
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-gray-800 truncate">
+                            {src.name}{' '}
+                            <span className="text-[10px] font-normal text-gray-400">
+                              ({src.count || 0} salvos)
+                            </span>
+                          </p>
+                          <p className="text-[10px] text-gray-400 truncate">{src.url}</p>
+                        </div>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSource(src)}
+                        className="text-gray-400 hover:text-[#CC2947] p-1"
+                        title="Remover fonte"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <form
+                  onSubmit={handleAddSource}
+                  className="bg-indigo-50/60 border border-indigo-200/80 rounded-xl p-3.5 space-y-2.5"
+                >
+                  <p className="text-xs font-bold text-[#5252D4]">Adicionar outro site (RSS)</p>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Nome do portal (ex.: JOTA, Informativo...)"
+                    value={newSourceName}
+                    onChange={(e) => setNewSourceName(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white"
+                  />
+                  <input
+                    type="url"
+                    required
+                    placeholder="URL do feed RSS (ex.: https://...)"
+                    value={newSourceUrl}
+                    onChange={(e) => setNewSourceUrl(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={addingSource}
+                    className="bg-[#5252D4] hover:bg-[#4343B8] disabled:opacity-60 text-white text-xs font-semibold px-4 py-1.5 rounded-full"
+                  >
+                    {addingSource ? 'Adicionando...' : '+ Adicionar Fonte'}
+                  </button>
+                </form>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

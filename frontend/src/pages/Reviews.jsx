@@ -419,7 +419,7 @@ export default function Reviews() {
                     : isOverdue
                     ? 'bg-rose-50/40 border-rose-200'
                     : isToday
-                    ? 'bg-amber-50/40 border-amber-200'
+                    ? 'bg-white border-indigo-200 shadow-[0_1px_3px_rgba(82,82,212,0.08)]'
                     : 'bg-white border-gray-200'
                 }`}
               >
@@ -461,7 +461,7 @@ export default function Reviews() {
                         </span>
                       )}
                       {isToday && (
-                        <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">
+                        <span className="text-[10px] font-bold text-[#5252D4] bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-full">
                           Para hoje
                         </span>
                       )}

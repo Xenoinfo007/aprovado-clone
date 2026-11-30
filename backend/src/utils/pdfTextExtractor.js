@@ -1,6 +1,46 @@
 import zlib from 'zlib';
+import path from 'path';
+import fs from 'fs';
+import { createRequire } from 'module';
 
-// Tabela WinAnsi (128-159) para decodificação fiel de PDFs em português
+let cachedPdfParseFn = undefined;
+
+function loadPdfParseEngine() {
+  if (cachedPdfParseFn !== undefined) return cachedPdfParseFn;
+
+  const candidateBases = [
+    import.meta.url,
+    path.join(process.cwd(), 'package.json'),
+    path.resolve(process.cwd(), '..', 'package.json'),
+  ];
+
+  if (process.resourcesPath) {
+    candidateBases.push(path.join(process.resourcesPath, 'app.asar', 'package.json'));
+    candidateBases.push(path.join(process.resourcesPath, 'app', 'package.json'));
+    candidateBases.push(path.join(process.resourcesPath, 'backend', 'package.json'));
+  }
+
+  for (const base of candidateBases) {
+    try {
+      if (typeof base === 'string' && !base.startsWith('file://') && !fs.existsSync(base)) {
+        continue;
+      }
+      const req = createRequire(base);
+      const fn = req('pdf-parse/lib/pdf-parse.js');
+      if (typeof fn === 'function') {
+        cachedPdfParseFn = fn;
+        return fn;
+      }
+    } catch {
+      // Tenta próximo caminho
+    }
+  }
+
+  cachedPdfParseFn = null;
+  return null;
+}
+
+// Tabela WinAnsi (128-159) para fallback nativo
 const WINANSI_MAP = {
   0x80: '\u20AC',
   0x82: '\u201A',
@@ -56,7 +96,9 @@ function decodeHexUnicode(hexStr) {
     let out = '';
     for (let i = 0; i < padded.length; i += 4) {
       const code = parseInt(padded.slice(i, i + 4), 16);
-      if (!Number.isNaN(code) && code > 0) out += String.fromCharCode(code);
+      if (!Number.isNaN(code) && code >= 32 && code <= 0xfffd) {
+        out += String.fromCharCode(code);
+      }
     }
     return out;
   }
@@ -84,6 +126,7 @@ function parseToUnicodeCMap(text, cmap) {
 
   const bfRangeRegex = /beginbfrange([\s\S]*?)endbfrange/g;
   while ((m = bfRangeRegex.exec(text)) !== null) {
+    // Forma 1: <start> <end> <destStart>
     const rangeRegex = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g;
     let rm;
     while ((rm = rangeRegex.exec(m[1])) !== null) {
@@ -95,10 +138,25 @@ function parseToUnicodeCMap(text, cmap) {
         for (let code = start; code <= end; code += 1) {
           const key = code.toString(16).toUpperCase().padStart(keyLen, '0');
           const unicodeVal = destStart + (code - start);
-          if (unicodeVal > 0 && unicodeVal <= 0xffff) {
+          if (unicodeVal >= 32 && unicodeVal <= 0xfffd) {
             cmap.set(key, String.fromCharCode(unicodeVal));
           }
         }
+      }
+    }
+
+    // Forma 2: <start> <end> [<u1> <u2> ...]
+    const arrRegex = /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*\[([\s\S]*?)\]/g;
+    let am;
+    while ((am = arrRegex.exec(m[1])) !== null) {
+      const start = parseInt(am[1], 16);
+      const end = parseInt(am[2], 16);
+      const keyLen = am[1].length;
+      const hexTargets = am[3].match(/<[0-9a-fA-F]+>/g) || [];
+      for (let idx = 0; idx < hexTargets.length && start + idx <= end; idx += 1) {
+        const key = (start + idx).toString(16).toUpperCase().padStart(keyLen, '0');
+        const val = decodeHexUnicode(hexTargets[idx].slice(1, -1));
+        if (val) cmap.set(key, val);
       }
     }
   }
@@ -118,12 +176,6 @@ function unescapePdfLiteral(rawStr) {
         i += 1;
       } else if (next === 't') {
         bytes.push(9);
-        i += 1;
-      } else if (next === 'b') {
-        bytes.push(8);
-        i += 1;
-      } else if (next === 'f') {
-        bytes.push(12);
         i += 1;
       } else if (next === '(' || next === ')' || next === '\\') {
         bytes.push(next.charCodeAt(0));
@@ -157,33 +209,15 @@ function decodeHexToken(hexStr, cmap) {
   if (!clean) return '';
 
   if (cmap.size > 0) {
-    if (clean.length % 4 === 0) {
+    for (const step of [4, 2]) {
+      if (clean.length % step !== 0) continue;
       let mapped = '';
       let hits = 0;
-      for (let i = 0; i < clean.length; i += 4) {
-        const chunk = clean.slice(i, i + 4);
+      for (let i = 0; i < clean.length; i += step) {
+        const chunk = clean.slice(i, i + step);
         if (cmap.has(chunk)) {
           mapped += cmap.get(chunk);
           hits += 1;
-        } else {
-          const code = parseInt(chunk, 16);
-          if (code >= 32 && code <= 255) mapped += String.fromCharCode(code);
-        }
-      }
-      if (hits > 0) return mapped;
-    }
-
-    if (clean.length % 2 === 0) {
-      let mapped = '';
-      let hits = 0;
-      for (let i = 0; i < clean.length; i += 2) {
-        const chunk = clean.slice(i, i + 2);
-        if (cmap.has(chunk)) {
-          mapped += cmap.get(chunk);
-          hits += 1;
-        } else {
-          const code = parseInt(chunk, 16);
-          if (code >= 32 && code <= 255) mapped += String.fromCharCode(code);
         }
       }
       if (hits > 0) return mapped;
@@ -193,162 +227,7 @@ function decodeHexToken(hexStr, cmap) {
   return decodeHexUnicode(clean);
 }
 
-function extractTextFromContentStream(streamText, cmap) {
-  if (!streamText.includes('BT') && !streamText.includes('Tj') && !streamText.includes('TJ')) {
-    return '';
-  }
-
-  const lines = [];
-  let currentLine = '';
-
-  const flushLine = () => {
-    const cleaned = currentLine.replace(/\s+/g, ' ').trim();
-    if (cleaned) lines.push(cleaned);
-    currentLine = '';
-  };
-
-  let i = 0;
-  const len = streamText.length;
-  let inText = false;
-
-  while (i < len) {
-    const ch = streamText[i];
-
-    // Comentário PDF
-    if (ch === '%') {
-      while (i < len && streamText[i] !== '\n' && streamText[i] !== '\r') i += 1;
-      continue;
-    }
-
-    // String literal (...)
-    if (ch === '(') {
-      let depth = 1;
-      let j = i + 1;
-      let raw = '';
-      while (j < len && depth > 0) {
-        const c = streamText[j];
-        if (c === '\\' && j + 1 < len) {
-          raw += c + streamText[j + 1];
-          j += 2;
-          continue;
-        }
-        if (c === '(') depth += 1;
-        else if (c === ')') depth -= 1;
-        if (depth > 0) raw += c;
-        j += 1;
-      }
-      if (inText) {
-        currentLine += unescapePdfLiteral(raw);
-      }
-      i = j;
-      continue;
-    }
-
-    // String hexadecimal <...> (ignora dicionário <<...>>)
-    if (ch === '<' && streamText[i + 1] !== '<') {
-      const end = streamText.indexOf('>', i + 1);
-      if (end !== -1) {
-        const hex = streamText.slice(i + 1, end);
-        if (inText && /^[0-9a-fA-F\s]+$/.test(hex)) {
-          currentLine += decodeHexToken(hex, cmap);
-        }
-        i = end + 1;
-        continue;
-      }
-    }
-
-    // Array TJ [...]
-    if (ch === '[' && inText) {
-      let j = i + 1;
-      while (j < len && streamText[j] !== ']') {
-        const c = streamText[j];
-        if (c === '(') {
-          let depth = 1;
-          let k = j + 1;
-          let raw = '';
-          while (k < len && depth > 0) {
-            const sc = streamText[k];
-            if (sc === '\\' && k + 1 < len) {
-              raw += sc + streamText[k + 1];
-              k += 2;
-              continue;
-            }
-            if (sc === '(') depth += 1;
-            else if (sc === ')') depth -= 1;
-            if (depth > 0) raw += sc;
-            k += 1;
-          }
-          currentLine += unescapePdfLiteral(raw);
-          j = k;
-          continue;
-        }
-        if (c === '<' && streamText[j + 1] !== '<') {
-          const end = streamText.indexOf('>', j + 1);
-          if (end !== -1) {
-            const hex = streamText.slice(j + 1, end);
-            if (/^[0-9a-fA-F\s]+$/.test(hex)) {
-              currentLine += decodeHexToken(hex, cmap);
-            }
-            j = end + 1;
-            continue;
-          }
-        }
-        // Ajuste negativo grande no array TJ geralmente representa espaço entre palavras
-        if (c === '-' || (c >= '0' && c <= '9')) {
-          let k = j;
-          while (k < len && /[-0-9.]/.test(streamText[k])) k += 1;
-          const num = Number(streamText.slice(j, k));
-          if (!Number.isNaN(num) && num <= -150) {
-            currentLine += ' ';
-          }
-          j = k;
-          continue;
-        }
-        j += 1;
-      }
-      i = j + 1;
-      continue;
-    }
-
-    // Operadores PDF (BT, ET, Td, TD, T*, Tm, etc.)
-    if (/[A-Za-z*']/.test(ch)) {
-      let j = i;
-      while (j < len && /[A-Za-z0-9*']/.test(streamText[j])) j += 1;
-      const op = streamText.slice(i, j);
-      if (op === 'BT') {
-        inText = true;
-      } else if (op === 'ET') {
-        flushLine();
-        inText = false;
-      } else if (inText && (op === 'T*' || op === 'Td' || op === 'TD' || op === 'Tm')) {
-        if (currentLine.trim()) {
-          currentLine += '\n';
-        }
-      }
-      i = j;
-      continue;
-    }
-
-    i += 1;
-  }
-
-  flushLine();
-  return lines.join('\n');
-}
-
-/**
- * Extrai texto legível de um Buffer PDF sem depender de bibliotecas externas
- */
-export function extractTextFromPdfBuffer(pdfBuffer) {
-  if (!Buffer.isBuffer(pdfBuffer) || pdfBuffer.length < 16) {
-    throw new Error('Arquivo PDF inválido ou vazio.');
-  }
-
-  const headerCheck = pdfBuffer.subarray(0, 1024).toString('latin1');
-  if (!headerCheck.includes('%PDF-')) {
-    throw new Error('O arquivo enviado não possui assinatura válida de PDF (%PDF-).');
-  }
-
+function extractTextFallback(pdfBuffer) {
   const rawLatin1 = pdfBuffer.toString('latin1');
   const decodedStreams = [];
   const cmap = new Map();
@@ -358,7 +237,6 @@ export function extractTextFromPdfBuffer(pdfBuffer) {
     const streamIdx = rawLatin1.indexOf('stream', searchPos);
     if (streamIdx === -1) break;
 
-    // Garante que "stream" seja palavra-chave PDF e não parte de outra palavra
     const prevChar = streamIdx > 0 ? rawLatin1[streamIdx - 1] : '\n';
     if (/[a-zA-Z]/.test(prevChar)) {
       searchPos = streamIdx + 6;
@@ -366,11 +244,9 @@ export function extractTextFromPdfBuffer(pdfBuffer) {
     }
 
     let dataStart = streamIdx + 6;
-    if (rawLatin1[dataStart] === '\r' && rawLatin1[dataStart + 1] === '\n') {
-      dataStart += 2;
-    } else if (rawLatin1[dataStart] === '\n' || rawLatin1[dataStart] === '\r') {
-      dataStart += 1;
-    } else {
+    if (rawLatin1[dataStart] === '\r' && rawLatin1[dataStart + 1] === '\n') dataStart += 2;
+    else if (rawLatin1[dataStart] === '\n' || rawLatin1[dataStart] === '\r') dataStart += 1;
+    else {
       searchPos = streamIdx + 6;
       continue;
     }
@@ -413,25 +289,178 @@ export function extractTextFromPdfBuffer(pdfBuffer) {
     searchPos = endStreamIdx + 9;
   }
 
-  const extractedParts = [];
+  const lines = [];
   for (const st of decodedStreams) {
     if (st.includes('beginbfchar') || st.includes('beginbfrange')) continue;
-    const txt = extractTextFromContentStream(st, cmap);
-    if (txt) extractedParts.push(txt);
+    if (!st.includes('BT') && !st.includes('Tj') && !st.includes('TJ')) continue;
+
+    let currentLine = '';
+    const flushLine = () => {
+      const cleaned = currentLine.replace(/\s+/g, ' ').trim();
+      if (cleaned) lines.push(cleaned);
+      currentLine = '';
+    };
+
+    let i = 0;
+    const len = st.length;
+    let inText = false;
+    while (i < len) {
+      const ch = st[i];
+      if (ch === '%') {
+        while (i < len && st[i] !== '\n' && st[i] !== '\r') i += 1;
+        continue;
+      }
+      if (ch === '(') {
+        let depth = 1;
+        let j = i + 1;
+        let raw = '';
+        while (j < len && depth > 0) {
+          const c = st[j];
+          if (c === '\\' && j + 1 < len) {
+            raw += c + st[j + 1];
+            j += 2;
+            continue;
+          }
+          if (c === '(') depth += 1;
+          else if (c === ')') depth -= 1;
+          if (depth > 0) raw += c;
+          j += 1;
+        }
+        if (inText) currentLine += unescapePdfLiteral(raw);
+        i = j;
+        continue;
+      }
+      if (ch === '<' && st[i + 1] !== '<') {
+        const end = st.indexOf('>', i + 1);
+        if (end !== -1) {
+          const hex = st.slice(i + 1, end);
+          if (inText && /^[0-9a-fA-F\s]+$/.test(hex)) {
+            currentLine += decodeHexToken(hex, cmap);
+          }
+          i = end + 1;
+          continue;
+        }
+      }
+      if (ch === '[' && inText) {
+        let j = i + 1;
+        while (j < len && st[j] !== ']') {
+          const c = st[j];
+          if (c === '(') {
+            let depth = 1;
+            let k = j + 1;
+            let raw = '';
+            while (k < len && depth > 0) {
+              const sc = st[k];
+              if (sc === '\\' && k + 1 < len) {
+                raw += sc + st[k + 1];
+                k += 2;
+                continue;
+              }
+              if (sc === '(') depth += 1;
+              else if (sc === ')') depth -= 1;
+              if (depth > 0) raw += sc;
+              k += 1;
+            }
+            currentLine += unescapePdfLiteral(raw);
+            j = k;
+            continue;
+          }
+          if (c === '<' && st[j + 1] !== '<') {
+            const end = st.indexOf('>', j + 1);
+            if (end !== -1) {
+              const hex = st.slice(j + 1, end);
+              if (/^[0-9a-fA-F\s]+$/.test(hex)) {
+                currentLine += decodeHexToken(hex, cmap);
+              }
+              j = end + 1;
+              continue;
+            }
+          }
+          if (c === '-' || (c >= '0' && c <= '9')) {
+            let k = j;
+            while (k < len && /[-0-9.]/.test(st[k])) k += 1;
+            const num = Number(st.slice(j, k));
+            if (!Number.isNaN(num) && num <= -150) currentLine += ' ';
+            j = k;
+            continue;
+          }
+          j += 1;
+        }
+        i = j + 1;
+        continue;
+      }
+      if (/[A-Za-z*']/.test(ch)) {
+        let j = i;
+        while (j < len && /[A-Za-z0-9*']/.test(st[j])) j += 1;
+        const op = st.slice(i, j);
+        if (op === 'BT') inText = true;
+        else if (op === 'ET') {
+          flushLine();
+          inText = false;
+        } else if (inText && (op === 'T*' || op === 'Td' || op === 'TD' || op === 'Tm')) {
+          if (currentLine.trim()) currentLine += '\n';
+        }
+        i = j;
+        continue;
+      }
+      i += 1;
+    }
+    flushLine();
   }
 
-  const finalText = extractedParts
-    .join('\n')
+  return lines.join('\n');
+}
+
+function cleanExtractedPdfText(text) {
+  return String(text || '')
     .replace(/\r/g, '\n')
-    .replace(/[ \t]+/g, ' ')
+    .replace(/\u00A0/g, ' ')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .filter((line) => {
+      if (!line) return false;
+      // Remove linhas isoladas contendo apenas números de página ou códigos soltos
+      if (/^\d{1,3}$/.test(line)) return false;
+      return true;
+    })
+    .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
 
-  return finalText;
+/**
+ * Extrai texto real de qualquer PDF (Word, Google Docs, Canva, Estratégia, Gran, etc.)
+ */
+export async function extractTextFromPdfBuffer(pdfBuffer) {
+  if (!Buffer.isBuffer(pdfBuffer) || pdfBuffer.length < 16) {
+    throw new Error('Arquivo PDF inválido ou vazio.');
+  }
+
+  const headerCheck = pdfBuffer.subarray(0, 1024).toString('latin1');
+  if (!headerCheck.includes('%PDF-')) {
+    throw new Error('O arquivo enviado não possui assinatura válida de PDF (%PDF-).');
+  }
+
+  // 1. Motor principal: pdf-parse (PDF.js completo — lê Identity-H, CID, TrueType, ObjStm)
+  const pdfParseFn = loadPdfParseEngine();
+  if (pdfParseFn) {
+    try {
+      const parsed = await pdfParseFn(pdfBuffer);
+      const cleaned = cleanExtractedPdfText(parsed?.text || '');
+      if (cleaned.length >= 15) {
+        return cleaned;
+      }
+    } catch (err) {
+      console.warn('[pdf-parse] Aviso ao ler PDF, usando fallback:', err?.message || err);
+    }
+  }
+
+  // 2. Fallback nativo
+  return cleanExtractedPdfText(extractTextFallback(pdfBuffer));
 }
 
 // =====================================================================
-// Parser de Cronograma Semanal (PDF/Texto -> Metas Semanais + Grade Seg-Dom)
+// Parser de Cronograma (Semanal e Mensal -> Metas + Grade Seg-Dom)
 // =====================================================================
 const WEEKDAY_PATTERNS = [
   { dayOfWeek: 1, label: 'Segunda-feira', regex: /\b(?:segunda(?:-feira)?|seg\.?)\b/i },
@@ -461,14 +490,16 @@ const KNOWN_SUBJECTS_CATALOG = [
   'Direito Ambiental',
   'Direito do Consumidor',
   'Direitos Humanos',
+  'Direitos das Pessoas com Deficiência',
   'Legislação Especial',
   'Legislação Penal Especial',
   'Legislação Penal',
+  'Legislação Institucional',
   'Legislação DF',
   'Língua Portuguesa',
   'Português',
-  'Raciocínio Lógico',
   'Raciocínio Lógico-Matemático',
+  'Raciocínio Lógico',
   'Matemática Financeira',
   'Matemática',
   'Informática',
@@ -481,6 +512,7 @@ const KNOWN_SUBJECTS_CATALOG = [
   'Arquivologia',
   'Administração Pública',
   'Administração Geral',
+  'Administração Financeira e Orçamentária',
   'AFO',
   'Ética no Serviço Público',
   'Ética',
@@ -488,7 +520,6 @@ const KNOWN_SUBJECTS_CATALOG = [
   'Inglês',
   'Simulado',
   'Revisão Geral',
-  'Revisão',
   'Lei Seca',
 ];
 
@@ -502,7 +533,6 @@ function normalizeText(value) {
 }
 
 function extractDurationFromLine(line) {
-  // 1. Intervalo de horário: "08:00 - 10:00", "08h às 09h30", "14:00 a 15:30"
   const rangeMatch =
     /\b(\d{1,2})(?:[:h](\d{2}))?\s*(?:-|–|—|às|as|a|até|ate)\s*(\d{1,2})(?:[:h](\d{2}))?\b/i.exec(
       line
@@ -520,7 +550,6 @@ function extractDurationFromLine(line) {
     }
   }
 
-  // 2. Duração explícita: "2h", "1h30", "1h 30m", "2 horas", "90 min", "45m"
   let totalSec = 0;
   let found = false;
 
@@ -553,7 +582,6 @@ function extractDurationFromLine(line) {
 
   if (found && totalSec > 0) return totalSec;
 
-  // 3. Formato HH:MM isolado (ex.: "01:30" ou "02:00")
   const colonMatch = /\b0?(\d):([0-5]\d)\b/.exec(line);
   if (colonMatch) {
     const h = Number(colonMatch[1]);
@@ -575,7 +603,6 @@ export function parseScheduleTextToWeeklyPlan(rawText, existingSubjects = []) {
     };
   }
 
-  // Monta lista ordenada por tamanho (mais específica primeiro) combinando matérias do usuário + catálogo
   const candidates = [];
   const seenNorm = new Set();
 
@@ -603,14 +630,19 @@ export function parseScheduleTextToWeeklyPlan(rawText, existingSubjects = []) {
     .filter((l) => l.length >= 2);
 
   let activeDay = null;
+  let numericDayCounter = 0;
   const dailySchedule = [];
   const weeklyMap = new Map();
 
-  for (const line of lines) {
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+    const line = lines[lineIdx];
     const lineNorm = normalizeText(line);
     if (!lineNorm) continue;
 
-    // Detecta se a linha anuncia ou contém um dia da semana
+    // Ignora linhas que contêm apenas números ou datas puras sem texto
+    if (!/[a-z]{3,}/.test(lineNorm)) continue;
+
+    // 1. Detecta dia da semana explícito
     let detectedDay = null;
     for (const wd of WEEKDAY_PATTERNS) {
       if (wd.regex.test(line)) {
@@ -620,7 +652,37 @@ export function parseScheduleTextToWeeklyPlan(rawText, existingSubjects = []) {
       }
     }
 
-    // Procura matérias conhecidas na linha
+    // 2. Detecta "Dia 1", "Dia 2", ..., "Meta 1" em cronogramas numerados/mensais
+    if (!detectedDay) {
+      const dayNumMatch = /\b(?:dia|meta)\s*0?(\d{1,2})\b/i.exec(line);
+      if (dayNumMatch) {
+        const n = Number(dayNumMatch[1]);
+        const wdIdx = (n - 1) % 7;
+        detectedDay = WEEKDAY_PATTERNS[wdIdx];
+        activeDay = detectedDay;
+      }
+    }
+
+    // 3. Detecta data DD/MM(/YYYY) e calcula o dia da semana correspondente
+    if (!detectedDay) {
+      const dateMatch = /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/.exec(line);
+      if (dateMatch) {
+        const d = Number(dateMatch[1]);
+        const m = Number(dateMatch[2]);
+        let y = dateMatch[3] ? Number(dateMatch[3]) : new Date().getFullYear();
+        if (y < 100) y += 2000;
+        const dt = new Date(y, m - 1, d);
+        if (!Number.isNaN(dt.getTime())) {
+          const wdFound = WEEKDAY_PATTERNS.find((w) => w.dayOfWeek === dt.getDay());
+          if (wdFound) {
+            detectedDay = wdFound;
+            activeDay = wdFound;
+          }
+        }
+      }
+    }
+
+    // 4. Procura matérias conhecidas na linha
     const matchedInLine = [];
     let workingNorm = ` ${lineNorm} `;
 
@@ -632,51 +694,68 @@ export function parseScheduleTextToWeeklyPlan(rawText, existingSubjects = []) {
       }
     }
 
-    // Fallback: linha no formato "Nome da Matéria - 2h" ou "Nome da Matéria: 1h30"
-    if (matchedInLine.length === 0) {
-      const dur = extractDurationFromLine(line);
-      if (dur > 0) {
-        const cleanedSubject = line
-          .replace(/\b(?:segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo)(?:-feira)?\b/gi, '')
-          .replace(/\b\d{1,2}[:h]\d{2}\s*(?:-|–|—|às|as|a|até)\s*\d{1,2}[:h]\d{2}\b/gi, '')
-          .replace(/\b\d+(?:[.,]\d+)?\s*(?:h|hr|hrs|hora|horas|m|min|mins|minuto|minutos)\b/gi, '')
-          .replace(/\b\d{1,2}:\d{2}\b/g, '')
-          .replace(/^[\s\-–—:|•*0-9.)]+|[\s\-–—:|•*]+$/g, '')
-          .trim();
+    // 5. Fallback: "Nome da Matéria - 2h" ou "Nome da Matéria: 1h30"
+    let extractedDuration = extractDurationFromLine(line);
+    // Se a duração estiver na linha seguinte (comum em tabelas PDF), aproveita
+    if (extractedDuration === 0 && lineIdx + 1 < lines.length && matchedInLine.length > 0) {
+      const nextLine = lines[lineIdx + 1];
+      if (!/[a-z]{4,}/i.test(normalizeText(nextLine))) {
+        extractedDuration = extractDurationFromLine(nextLine);
+      }
+    }
 
-        if (cleanedSubject.length >= 3 && cleanedSubject.length <= 55 && !/^total|meta|carga|semana|cronograma/i.test(cleanedSubject)) {
-          const norm = normalizeText(cleanedSubject);
-          const existingMatch = existingSubjects.find((s) => normalizeText(s.name) === norm);
-          matchedInLine.push({
-            name: existingMatch ? existingMatch.name : cleanedSubject,
-            norm,
-            matchedSubjectId: existingMatch ? existingMatch.id : null,
-            color: existingMatch ? existingMatch.color : null,
-          });
-        }
+    if (matchedInLine.length === 0 && extractedDuration > 0) {
+      const cleanedSubject = line
+        .replace(/\b(?:segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo)(?:-feira)?\b/gi, '')
+        .replace(/\b(?:dia|semana|meta)\s*\d{1,2}\b/gi, '')
+        .replace(/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/g, '')
+        .replace(/\b\d{1,2}[:h]\d{2}\s*(?:-|–|—|às|as|a|até|ate)\s*\d{1,2}[:h]\d{2}\b/gi, '')
+        .replace(/\b\d+(?:[.,]\d+)?\s*(?:h|hr|hrs|hora|horas|m|min|mins|minuto|minutos)\b/gi, '')
+        .replace(/\b\d{1,2}:\d{2}\b/g, '')
+        .replace(/^[\s\-–—:|•*0-9.)]+|[\s\-–—:|•*]+$/g, '')
+        .trim();
+
+      if (
+        cleanedSubject.length >= 3 &&
+        cleanedSubject.length <= 55 &&
+        /[a-zA-ZÀ-ÿ]{3,}/.test(cleanedSubject) &&
+        !/^(?:total|meta|carga|semana|cronograma|hor[aá]rio|p[aá]gina|m[eê]s|intervalo|descanso|almo[cç]o)/i.test(
+          cleanedSubject
+        )
+      ) {
+        const norm = normalizeText(cleanedSubject);
+        const existingMatch = existingSubjects.find((s) => normalizeText(s.name) === norm);
+        matchedInLine.push({
+          name: existingMatch ? existingMatch.name : cleanedSubject,
+          norm,
+          matchedSubjectId: existingMatch ? existingMatch.id : null,
+          color: existingMatch ? existingMatch.color : null,
+        });
       }
     }
 
     if (matchedInLine.length === 0) continue;
 
-    const extractedDuration = extractDurationFromLine(line);
     const durationPerMatch =
       extractedDuration > 0
         ? Math.max(900, Math.round(extractedDuration / matchedInLine.length))
-        : 3600; // Padrão 1h quando o cronograma lista a matéria sem duração explícita
+        : 3600;
 
-    const dayInfo = detectedDay || activeDay;
+    let dayInfo = detectedDay || activeDay;
+    if (!dayInfo) {
+      dayInfo = WEEKDAY_PATTERNS[numericDayCounter % 6];
+      numericDayCounter += 1;
+    }
 
     for (const mat of matchedInLine) {
-      const dayOfWeek = dayInfo ? dayInfo.dayOfWeek : 1;
-      const dayLabel = dayInfo ? dayInfo.label : 'Flexível';
+      const dayOfWeek = dayInfo.dayOfWeek;
+      const dayLabel = dayInfo.label;
 
-      // Extrai eventual tópico após ":" ou "-"
       let topic = '';
       const sepIdx = line.indexOf(':');
       if (sepIdx !== -1 && sepIdx < line.length - 2) {
         const after = line.slice(sepIdx + 1).trim();
-        if (after.length <= 120 && normalizeText(after) !== mat.norm) {
+        if (after.length <= 120 && normalizeText(after) !== mat.norm && /[a-zA-ZÀ-ÿ]{3,}/.test(after)) {
           topic = after;
         }
       }
@@ -703,8 +782,9 @@ export function parseScheduleTextToWeeklyPlan(rawText, existingSubjects = []) {
       const agg = weeklyMap.get(mat.norm);
       agg.targetSeconds += durationPerMatch;
       agg.sessionsCount += 1;
-      if (dayInfo && !agg.days.includes(dayInfo.label.slice(0, 3))) {
-        agg.days.push(dayInfo.label.slice(0, 3));
+      const shortDay = dayLabel.slice(0, 3);
+      if (!agg.days.includes(shortDay)) {
+        agg.days.push(shortDay);
       }
     }
   }
@@ -717,7 +797,7 @@ export function parseScheduleTextToWeeklyPlan(rawText, existingSubjects = []) {
   return {
     weeklyItems,
     dailySchedule,
-    rawTextPreview: cleanText.slice(0, 3000),
+    rawTextPreview: cleanText.slice(0, 4000),
     totalWeeklySeconds,
   };
 }

@@ -15,16 +15,14 @@
 }
 
 /* =========================================================
-   KEYFRAMES LEVES (somente transform e opacity -> 60fps)
+   KEYFRAMES LEVES (sem prender position: fixed após o fim)
    ========================================================= */
 @keyframes pageEnter {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -40,33 +38,22 @@
 @keyframes modalPanelIn {
   from {
     opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.97);
+    transform: translate3d(0, 14px, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: none;
   }
 }
 
 @keyframes slideDownIn {
   from {
     opacity: 0;
-    transform: translate3d(0, -8px, 0);
+    transform: translate3d(0, -6px, 0);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@keyframes cardStaggerIn {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: none;
   }
 }
 
@@ -83,15 +70,15 @@
 
 @keyframes badgePop {
   0% {
-    transform: scale(0.7);
+    transform: scale(0.75);
     opacity: 0;
   }
   70% {
-    transform: scale(1.12);
+    transform: scale(1.1);
     opacity: 1;
   }
   100% {
-    transform: scale(1);
+    transform: none;
     opacity: 1;
   }
 }
@@ -100,8 +87,7 @@
    CLASSES DE ANIMAÇÃO
    ========================================================= */
 .page-transition {
-  animation: pageEnter 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
-  will-change: transform, opacity;
+  animation: pageEnter 0.2s ease-out;
 }
 
 .modal-backdrop {
@@ -110,11 +96,17 @@
 
 .modal-panel {
   animation: modalPanelIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
-  will-change: transform, opacity;
+}
+
+.reader-modal-shadow {
+  box-shadow:
+    0 28px 75px -15px rgba(15, 23, 42, 0.42),
+    0 12px 28px -10px rgba(15, 23, 42, 0.22),
+    0 0 0 1px rgba(15, 23, 42, 0.06);
 }
 
 .slide-down-in {
-  animation: slideDownIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: slideDownIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .live-dot {
@@ -122,20 +114,7 @@
 }
 
 .badge-pop {
-  animation: badgePop 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-/* Entrada escalonada suave nas seções do Dashboard */
-.page-transition section.bg-white {
-  animation: cardStaggerIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-.page-transition > div > div:nth-child(2) section.bg-white {
-  animation-delay: 45ms;
-}
-
-.page-transition > div > div:nth-child(3) section.bg-white {
-  animation-delay: 90ms;
+  animation: badgePop 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* =========================================================
@@ -146,11 +125,10 @@ main > div.bg-white {
   border-radius: 14px !important;
   border-color: #e2e8f0 !important;
   box-shadow: 0 4px 16px -10px rgba(15, 23, 42, 0.12), 0 1px 2px rgba(15, 23, 42, 0.04) !important;
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 main section.bg-white:hover {
-  transform: translate3d(0, -2px, 0);
   border-color: #cbd5e1 !important;
 }
 
@@ -163,10 +141,9 @@ button {
 }
 
 button:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.97);
 }
 
-/* Cards de atividade com micro-deslocamento lateral */
 .activity-card-anim {
   transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.16s ease;
 }
@@ -175,17 +152,14 @@ button:active:not(:disabled) {
   transform: translate3d(3px, 0, 0);
 }
 
-/* Cards de matérias com elevação sutil */
 .subject-card-anim {
-  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .subject-card-anim:hover {
-  transform: translate3d(0, -1px, 0);
   border-color: #cbd5e1;
 }
 
-/* Bolinhas de cor interativas */
 .color-swatch {
   transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -194,14 +168,12 @@ button:active:not(:disabled) {
   transform: scale(1.18);
 }
 
-/* Barra do cronômetro inferior */
 footer.fixed {
   background-color: #14171f !important;
   border-top: 1px solid rgba(99, 102, 241, 0.25) !important;
   box-shadow: 0 -6px 20px -10px rgba(0, 0, 0, 0.4) !important;
 }
 
-/* Inputs e selects */
 input,
 select,
 textarea {
@@ -216,12 +188,10 @@ textarea:focus {
   outline: none;
 }
 
-/* Barras de progresso suaves (Ciclo e Planejamento) */
 .progress-bar-fill {
   transition: width 0.45s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Scrollbar discreta */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -240,7 +210,6 @@ textarea:focus {
   background: rgba(100, 116, 139, 0.65);
 }
 
-/* Respeita preferência do sistema operacional para movimento reduzido */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

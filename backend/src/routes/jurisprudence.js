@@ -3,10 +3,13 @@ import crypto from 'crypto';
 import { prisma } from '../server.js';
 import { fetchPageReadableContent, fetchRssFeed } from '../utils/rssHelper.js';
 import {
-  fetchDizerODireitoPosts,
+  fetchDizerODireitoByAllAreas,
+  fetchDizerODireitoSumulas,
   fetchOfficialStfSumulas,
   fetchOfficialStjSumulas,
+  fetchTargetedCourtDecisions,
   fetchUpcomingJudgments,
+  isInstitutionalNoise,
 } from '../utils/officialCourtsScraper.js';
 
 const router = express.Router();
@@ -391,6 +394,300 @@ const INITIAL_SUMULAS = [
       'As instituições financeiras respondem objetivamente pelos danos gerados por fortuito interno relativo a fraudes e delitos praticados por terceiros no âmbito de operações bancárias.',
     url: 'https://scon.stj.jus.br/SCON/sumstj/',
     publishedAt: '2012-08-01T12:00:00.000Z',
+  },
+  {
+    id: 'sum-sv-3',
+    court: 'STF',
+    kind: 'SUMULA',
+    sourceName: 'STF Oficial',
+    referenceCode: 'Súmula Vinculante 3',
+    area: 'Direito Administrativo',
+    topics: ['Servidores Públicos e Concursos', 'Direitos e Garantias Fundamentais'],
+    title: 'Súmula Vinculante 3 do STF — Contraditório e ampla defesa no TCU',
+    summary:
+      'Nos processos perante o Tribunal de Contas da União asseguram-se o contraditório e a ampla defesa quando da decisão puder resultar anulação ou revogação de ato administrativo que beneficie o interessado, excetuada a apreciação da legalidade do ato de concessão inicial de aposentadoria, reforma e pensão.',
+    url: 'https://portal.stf.jus.br/textos/verTexto.asp?servico=jurisprudenciaSumulaVinculante',
+    publishedAt: '2007-06-06T12:00:00.000Z',
+  },
+  {
+    id: 'sum-sv-8',
+    court: 'STF',
+    kind: 'SUMULA',
+    sourceName: 'STF Oficial',
+    referenceCode: 'Súmula Vinculante 8',
+    area: 'Direito Tributário',
+    topics: ['Tributos e Execução Fiscal', 'Previdência e Benefícios (INSS)'],
+    title: 'Súmula Vinculante 8 do STF — Inconstitucionalidade dos prazos decenais de prescrição previdenciária',
+    summary:
+      'São inconstitucionais o parágrafo único do artigo 5º do Decreto-Lei nº 1.569/1977 e os artigos 45 e 46 da Lei nº 8.212/1991, que tratam de prescrição e decadência de crédito tributário.',
+    url: 'https://portal.stf.jus.br/textos/verTexto.asp?servico=jurisprudenciaSumulaVinculante',
+    publishedAt: '2008-06-20T12:00:00.000Z',
+  },
+  {
+    id: 'sum-sv-21',
+    court: 'STF',
+    kind: 'SUMULA',
+    sourceName: 'STF Oficial',
+    referenceCode: 'Súmula Vinculante 21',
+    area: 'Direito Administrativo',
+    topics: ['Atos e Responsabilidade do Estado', 'Direitos e Garantias Fundamentais'],
+    title: 'Súmula Vinculante 21 do STF — Inconstitucionalidade de depósito prévio em recurso administrativo',
+    summary:
+      'É inconstitucional a exigência de depósito ou arrolamento prévios de dinheiro ou bens para admissibilidade de recurso administrativo.',
+    url: 'https://portal.stf.jus.br/textos/verTexto.asp?servico=jurisprudenciaSumulaVinculante',
+    publishedAt: '2009-11-10T12:00:00.000Z',
+  },
+  {
+    id: 'sum-sv-26',
+    court: 'STF',
+    kind: 'SUMULA',
+    sourceName: 'STF Oficial',
+    referenceCode: 'Súmula Vinculante 26',
+    area: 'Direito Penal',
+    topics: ['Dosimetria e Execução Penal'],
+    title: 'Súmula Vinculante 26 do STF — Progressão de regime em crimes hediondos e exame criminológico',
+    summary:
+      'Para efeito de progressão de regime no cumprimento de pena por crime hediondo, ou equiparado, o juízo da execução observará a inconstitucionalidade do art. 2º da Lei nº 8.072, de 25 de julho de 1990, sem prejuízo de avaliar se o condenado preenche, ou não, os requisitos objetivos e subjetivos do benefício, podendo determinar, para tal fim, de modo fundamentado, a realização de exame criminológico.',
+    url: 'https://portal.stf.jus.br/textos/verTexto.asp?servico=jurisprudenciaSumulaVinculante',
+    publishedAt: '2009-12-23T12:00:00.000Z',
+  },
+  {
+    id: 'sum-sv-37',
+    court: 'STF',
+    kind: 'SUMULA',
+    sourceName: 'STF Oficial',
+    referenceCode: 'Súmula Vinculante 37',
+    area: 'Direito Administrativo',
+    topics: ['Servidores Públicos e Concursos'],
+    title: 'Súmula Vinculante 37 do STF — Vedação ao Judiciário aumentar vencimentos por isonomia',
+    summary:
+      'Não cabe ao Poder Judiciário, que não tem função legislativa, aumentar vencimentos de servidores públicos sob o fundamento de isonomia.',
+    url: 'https://portal.stf.jus.br/textos/verTexto.asp?servico=jurisprudenciaSumulaVinculante',
+    publishedAt: '2014-10-24T12:00:00.000Z',
+  },
+  {
+    id: 'sum-sv-52',
+    court: 'STF',
+    kind: 'SUMULA',
+    sourceName: 'STF Oficial',
+    referenceCode: 'Súmula Vinculante 52',
+    area: 'Direito Tributário',
+    topics: ['Tributos e Execução Fiscal'],
+    title: 'Súmula Vinculante 52 do STF — Imunidade de IPTU para imóveis alugados de entidades assistenciais',
+    summary:
+      'Ainda quando alugado a terceiros, permanece imune ao IPTU o imóvel pertencente a qualquer das entidades referidas pelo art. 150, VI, c, da Constituição Federal, desde que o valor dos aluguéis seja aplicado nas atividades para as quais tais entidades foram constituídas.',
+    url: 'https://portal.stf.jus.br/textos/verTexto.asp?servico=jurisprudenciaSumulaVinculante',
+    publishedAt: '2015-06-23T12:00:00.000Z',
+  },
+  {
+    id: 'sum-sv-59',
+    court: 'STF',
+    kind: 'SUMULA',
+    sourceName: 'STF Oficial',
+    referenceCode: 'Súmula Vinculante 59',
+    area: 'Direito Penal',
+    topics: ['Tráfico e Lei de Drogas', 'Dosimetria e Execução Penal'],
+    title: 'Súmula Vinculante 59 do STF — Regime aberto e substituição de pena no tráfico privilegiado',
+    summary:
+      'É impositiva a fixação do regime aberto e a substituição da pena privativa de liberdade por restritiva de direitos quando reconhecida a figura do tráfico privilegiado (art. 33, § 4º, da Lei 11.343/2006) e ausentes vetores negativos na primeira fase da dosimetria (art. 59 do CP), observados os requisitos do art. 33, § 2º, alínea c, e do art. 44, ambos do Código Penal.',
+    url: 'https://portal.stf.jus.br/textos/verTexto.asp?servico=jurisprudenciaSumulaVinculante',
+    publishedAt: '2023-10-25T12:00:00.000Z',
+  },
+  {
+    id: 'sum-sv-60',
+    court: 'STF',
+    kind: 'SUMULA',
+    sourceName: 'STF Oficial',
+    referenceCode: 'Súmula Vinculante 60',
+    area: 'Direito Constitucional',
+    topics: ['Direitos e Garantias Fundamentais'],
+    title: 'Súmula Vinculante 60 do STF — Fornecimento judicial de medicamentos fora do SUS (Tema 1234)',
+    summary:
+      'O pedido e a análise administrativos de fármacos na rede pública de saúde, a judicialização do caso, bem ainda seus desdobramentos (administrativos e jurisdicionais), devem observar os termos dos 3 (três) acordos interfederativos (e seus fluxos) homologados pelo Supremo Tribunal Federal, em governança judicial colaborativa, no tema 1.234 da sistemática da repercussão geral (RE 1.366.243).',
+    url: 'https://portal.stf.jus.br/textos/verTexto.asp?servico=jurisprudenciaSumulaVinculante',
+    publishedAt: '2024-09-25T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-297',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 297 STJ',
+    area: 'Direito do Consumidor',
+    topics: ['Contratos, Bancos e Consumidor'],
+    title: 'Súmula 297 do STJ — Aplicação do CDC às instituições financeiras',
+    summary:
+      'O Código de Defesa do Consumidor é aplicável às instituições financeiras.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2004-09-09T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-309',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 309 STJ',
+    area: 'Direito Civil',
+    topics: ['Família e Sucessões'],
+    title: 'Súmula 309 do STJ — Prisão civil por débito alimentar (3 prestações anteriores)',
+    summary:
+      'O débito alimentar que autoriza a prisão civil do alimentante é o que compreende as três prestações anteriores ao ajuizamento da execução e as que se vencerem no curso do processo.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2006-03-08T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-364',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 364 STJ',
+    area: 'Direito Civil',
+    topics: ['Família e Sucessões', 'Recursos, Honorários e Execução Civil'],
+    title: 'Súmula 364 do STJ — Impenhorabilidade do bem de família de pessoa solteira',
+    summary:
+      'O conceito de impenhorabilidade de bem de família abrange também o imóvel pertencente a pessoas solteiras, separadas e viúvas.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2008-11-03T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-436',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 436 STJ',
+    area: 'Direito Tributário',
+    topics: ['Tributos e Execução Fiscal'],
+    title: 'Súmula 436 do STJ — Constituição do crédito tributário por declaração do contribuinte',
+    summary:
+      'A entrega de declaração pelo contribuinte reconhecendo débito fiscal constitui o crédito tributário, dispensada qualquer outra providência por parte do fisco.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2010-05-13T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-518',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 518 STJ',
+    area: 'Direito Processual Civil',
+    topics: ['Recursos, Honorários e Execução Civil'],
+    title: 'Súmula 518 do STJ — Conceito de lei federal para fins de Recurso Especial',
+    summary:
+      'Para fins do art. 105, III, a, da Constituição Federal, não é cabível recurso especial fundado em alegada violação de enunciado de súmula.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2015-03-02T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-534',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 534 STJ',
+    area: 'Direito Penal',
+    topics: ['Dosimetria e Execução Penal'],
+    title: 'Súmula 534 do STJ — Falta grave e interrupção do prazo para progressão de regime',
+    summary:
+      'A prática de falta grave interrompe a contagem do prazo para a progressão de regime de cumprimento de pena, o qual se reinicia a partir do cometimento dessa infração.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2015-06-15T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-593',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 593 STJ',
+    area: 'Direito Penal',
+    topics: ['ECA / Criança e Adolescente'],
+    title: 'Súmula 593 do STJ — Estupro de vulnerável e irrelevância do consentimento da vítima',
+    summary:
+      'O crime de estupro de vulnerável se configura com a conjunção carnal ou prática de ato libidinoso com menor de 14 anos, sendo irrelevante eventual consentimento da vítima para a prática do ato, sua experiência sexual anterior ou existência de relacionamento amoroso com o agente.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2017-11-06T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-600',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 600 STJ',
+    area: 'Direito Penal',
+    topics: ['Violência Doméstica / Maria da Penha'],
+    title: 'Súmula 600 do STJ — Desnecessidade de coabitação na Lei Maria da Penha',
+    summary:
+      'Para a configuração da violência doméstica e familiar prevista no artigo 5º da Lei n. 11.340/2006 (Lei Maria da Penha) não se exige a coabitação entre autor e vítima.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2017-11-27T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-611',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 611 STJ',
+    area: 'Direito Administrativo',
+    topics: ['Servidores Públicos e Concursos'],
+    title: 'Súmula 611 do STJ — Instauração de PAD a partir de denúncia anônima',
+    summary:
+      'Desde que devidamente motivada e com amparo em investigação ou sindicância, é permitida a instauração de processo administrativo disciplinar com base em denúncia anônima, em face do poder-dever de autotutela imposto à Administração.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2018-05-14T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-623',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 623 STJ',
+    area: 'Direito Ambiental',
+    topics: ['Atos e Responsabilidade do Estado'],
+    title: 'Súmula 623 do STJ — Natureza propter rem das obrigações ambientais',
+    summary:
+      'As obrigações ambientais possuem natureza propter rem, sendo admissível cobrá-las do proprietário ou possuidor atual e/ou dos anteriores, à escolha do credor.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2018-12-17T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-634',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 634 STJ',
+    area: 'Direito Administrativo',
+    topics: ['Servidores Públicos e Concursos'],
+    title: 'Súmula 634 do STJ — Improbidade administrativa e indisponibilidade de bens',
+    summary:
+      'Ao particular aplica-se o mesmo regime prescricional previsto na Lei de Improbidade Administrativa para o agente público.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2019-06-12T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-643',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 643 STJ',
+    area: 'Direito Penal',
+    topics: ['Dosimetria e Execução Penal'],
+    title: 'Súmula 643 do STJ — Execução de pena restritiva de direitos exige trânsito em julgado',
+    summary:
+      'A execução da pena restritiva de direitos depende do trânsito em julgado da condenação.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2021-02-01T12:00:00.000Z',
+  },
+  {
+    id: 'sum-stj-655',
+    court: 'STJ',
+    kind: 'SUMULA',
+    sourceName: 'STJ Oficial',
+    referenceCode: 'Súmula 655 STJ',
+    area: 'Direito Civil',
+    topics: ['Família e Sucessões'],
+    title: 'Súmula 655 do STJ — Regime da separação obrigatória de bens e esforço comum',
+    summary:
+      'Aplica-se à união estável contraída por septuagenário o regime da separação obrigatória de bens, comunicando-se os adquiridos na constância, quando comprovado o esforço comum.',
+    url: 'https://scon.stj.jus.br/SCON/sumstj/',
+    publishedAt: '2022-05-30T12:00:00.000Z',
   },
 ];
 
@@ -898,8 +1195,21 @@ async function upsertJurisprudenceRecord(rec) {
   );
 }
 
+async function purgeInstitutionalJunk() {
+  const rows = await prisma.$queryRawUnsafe(
+    `SELECT "id", "title", "summary" FROM "JurisprudenceItem" WHERE "kind" != 'SUMULA'`
+  );
+  for (const row of rows) {
+    if (isInstitutionalNoise(row.title || '', row.summary || '')) {
+      await prisma.$executeRawUnsafe(`DELETE FROM "JurisprudenceItem" WHERE "id" = ?`, row.id);
+    }
+  }
+}
+
 async function syncDecisionsPautasAndDizerODireito() {
   await ensureSeedSumulas();
+  await purgeInstitutionalJunk();
+
   const stats = {
     syncedDecisions: 0,
     syncedDizerODireito: 0,
@@ -914,16 +1224,21 @@ async function syncDecisionsPautasAndDizerODireito() {
     ).map((r) => r.id)
   );
 
-  // 1. Atenção especial ao DIZER O DIREITO (traz o texto integral comentado!)
+  // 1. Dizer o Direito em TODAS as áreas do Direito (traz decisões STF/STJ com texto integral comentado)
   try {
-    const dodItems = await fetchDizerODireitoPosts(30);
+    const dodItems = await fetchDizerODireitoByAllAreas(10);
     for (const item of dodItems) {
+      if (isInstitutionalNoise(item.title, item.summary)) continue;
+
       const classified = classifyLegalDocument(
         item.title,
-        `${item.summary} ${(item.fullContent || '').slice(0, 600)}`,
+        `${item.summary} ${(item.fullContent || '').slice(0, 700)}`,
         'AUTO',
-        item.categories || []
+        item.categories || [],
+        item.areaHint || ''
       );
+
+      const finalArea = item.areaHint || classified.area;
       const id = `dod-${crypto.createHash('sha1').update(item.url).digest('hex').slice(0, 20)}`;
       await upsertJurisprudenceRecord({
         id,
@@ -931,7 +1246,7 @@ async function syncDecisionsPautasAndDizerODireito() {
         kind: classified.kind === 'PAUTA' ? 'DECISAO' : classified.kind,
         sourceName: 'Dizer o Direito',
         referenceCode: classified.referenceCode || 'Dizer o Direito',
-        area: classified.area,
+        area: finalArea,
         topics: classified.topics,
         title: item.title,
         summary: item.summary || (item.fullContent || '').slice(0, 420),
@@ -947,83 +1262,66 @@ async function syncDecisionsPautasAndDizerODireito() {
     stats.errors.push(`Dizer o Direito: ${err?.message || 'falha de conexão'}`);
   }
 
-  // 2. Decisões oficiais do STF e STJ (extrai teor completo das mais recentes diretamente do site oficial)
-  await Promise.all(
-    OFFICIAL_COURT_FEEDS.map(async (feed) => {
-      let items = [];
-      try {
-        items = await fetchRssFeed(feed.url, feed.sourceName, 11000);
-      } catch (err) {
-        if (feed.fallbackUrl) {
-          try {
-            items = await fetchRssFeed(feed.fallbackUrl, feed.sourceName, 11000);
-          } catch (err2) {
-            stats.errors.push(`${feed.sourceName}: ${err2?.message || err?.message}`);
-            return;
+  // 2. Decisões reais filtradas do STF e STJ (sem notícias institucionais/eventos/golpes)
+  try {
+    const courtDecisions = await fetchTargetedCourtDecisions();
+    for (let i = 0; i < courtDecisions.length; i += 1) {
+      const item = courtDecisions[i];
+      let fullContent = item.fullContent || '';
+
+      // Extrai teor completo das 10 decisões oficiais mais recentes
+      if (fullContent.length < 260 && i < 10 && !item.url.includes('news.google.com')) {
+        try {
+          const extracted = await fetchPageReadableContent(item.url, 8000);
+          if (extracted && extracted.length >= 200) {
+            fullContent = extracted;
           }
-        } else {
-          stats.errors.push(`${feed.sourceName}: ${err?.message}`);
-          return;
+        } catch {
+          // Pode extrair sob demanda ao clicar em "Ler Teor Completo"
         }
       }
 
-      const slice = items.slice(0, 20);
-      for (let i = 0; i < slice.length; i += 1) {
-        const item = slice[i];
-        let fullContent = item.fullContent || '';
+      const classified = classifyLegalDocument(
+        item.title,
+        `${item.summary} ${fullContent.slice(0, 500)}`,
+        item.court,
+        item.categories || []
+      );
 
-        // Para as 6 decisões mais recentes de cada tribunal, já puxa o teor completo da página oficial
-        if (fullContent.length < 260 && i < 6) {
-          try {
-            const extracted = await fetchPageReadableContent(item.url, 9000);
-            if (extracted && extracted.length >= 200) {
-              fullContent = extracted;
-            }
-          } catch {
-            // Se falhar, ainda pode puxar sob demanda ao clicar em "Ler teor completo"
-          }
+      const id = `jur-${crypto.createHash('sha1').update(item.url).digest('hex').slice(0, 20)}`;
+      const isPauta = classified.kind === 'PAUTA';
+
+      await upsertJurisprudenceRecord({
+        id,
+        court: item.court || classified.court,
+        kind: classified.kind,
+        sourceName: item.sourceName || `${item.court} Oficial`,
+        referenceCode: classified.referenceCode || '',
+        area: classified.area,
+        topics: classified.topics,
+        title: item.title,
+        summary: item.summary || fullContent.slice(0, 420),
+        fullContent: fullContent || item.summary || '',
+        url: item.url,
+        publishedAt: item.publishedAt,
+        scheduledDate: classified.scheduledDate || '',
+        notifyEnabled: isPauta,
+      });
+
+      if (isPauta) {
+        stats.syncedPautas += 1;
+        if (!existingPautas.has(id)) {
+          stats.newPautaTitles.push(`[${classified.court}] ${item.title}`);
         }
-
-        const classified = classifyLegalDocument(
-          item.title,
-          `${item.summary} ${fullContent.slice(0, 500)}`,
-          feed.court,
-          item.categories || []
-        );
-
-        const id = `jur-${crypto.createHash('sha1').update(item.url).digest('hex').slice(0, 20)}`;
-        const isPauta = classified.kind === 'PAUTA';
-
-        await upsertJurisprudenceRecord({
-          id,
-          court: classified.court,
-          kind: classified.kind,
-          sourceName: feed.sourceName,
-          referenceCode: classified.referenceCode || '',
-          area: classified.area,
-          topics: classified.topics,
-          title: item.title,
-          summary: item.summary || fullContent.slice(0, 420),
-          fullContent: fullContent || item.summary || '',
-          url: item.url,
-          publishedAt: item.publishedAt,
-          scheduledDate: classified.scheduledDate || '',
-          notifyEnabled: isPauta,
-        });
-
-        if (isPauta) {
-          stats.syncedPautas += 1;
-          if (!existingPautas.has(id)) {
-            stats.newPautaTitles.push(`[${classified.court}] ${item.title}`);
-          }
-        } else {
-          stats.syncedDecisions += 1;
-        }
+      } else {
+        stats.syncedDecisions += 1;
       }
-    })
-  );
+    }
+  } catch (err) {
+    stats.errors.push(`STF/STJ: ${err?.message || 'falha'}`);
+  }
 
-  // 3. Pauta dedicada de julgamentos futuros (STF e STJ)
+  // 3. Pauta real de julgamentos futuros (STF e STJ)
   try {
     const pautas = await fetchUpcomingJudgments();
     for (const item of pautas) {
@@ -1110,7 +1408,7 @@ router.get('/', async (req, res) => {
       topic = '',
       readStatus = '',
       q = '',
-      limit = '180',
+      limit = '350',
     } = req.query;
 
     const allRows = await prisma.$queryRawUnsafe(
@@ -1160,7 +1458,7 @@ router.get('/', async (req, res) => {
       return true;
     });
 
-    const maxItems = Math.min(400, Math.max(20, Number(limit) || 180));
+    const maxItems = Math.min(600, Math.max(20, Number(limit) || 350));
 
     res.json({
       items: filtered.slice(0, maxItems),
@@ -1199,17 +1497,19 @@ router.post('/sync', async (_req, res) => {
   }
 });
 
-// POST /api/jurisprudence/sync-sumulas -> baixa TODAS as Súmulas Oficiais do STF e STJ
+// POST /api/jurisprudence/sync-sumulas -> importa Súmulas Oficiais do STF, STJ e Súmulas Comentadas (Dizer o Direito)
 router.post('/sync-sumulas', async (_req, res) => {
   try {
     await ensureSeedSumulas();
     const errors = [];
     let stjCount = 0;
     let stfCount = 0;
+    let dodSumulasCount = 0;
 
-    const [stjResult, stfResult] = await Promise.allSettled([
+    const [stjResult, stfResult, dodResult] = await Promise.allSettled([
       fetchOfficialStjSumulas(),
       fetchOfficialStfSumulas(),
+      fetchDizerODireitoSumulas(80),
     ]);
 
     if (stjResult.status === 'fulfilled') {
@@ -1225,7 +1525,7 @@ router.post('/sync-sumulas', async (_req, res) => {
         stjCount += 1;
       }
     } else {
-      errors.push(`STJ Súmulas: ${stjResult.reason?.message || 'falha'}`);
+      errors.push(`STJ: ${stjResult.reason?.message || 'indisponível'}`);
     }
 
     if (stfResult.status === 'fulfilled') {
@@ -1241,14 +1541,52 @@ router.post('/sync-sumulas', async (_req, res) => {
         stfCount += 1;
       }
     } else {
-      errors.push(`STF Súmulas: ${stfResult.reason?.message || 'falha'}`);
+      errors.push(`STF: ${stfResult.reason?.message || 'indisponível'}`);
     }
+
+    if (dodResult.status === 'fulfilled') {
+      for (const p of dodResult.value) {
+        const classified = classifyLegalDocument(
+          p.title,
+          `${p.summary} ${(p.fullContent || '').slice(0, 600)}`,
+          'AUTO',
+          p.categories || []
+        );
+        const id = `sum-dod-${crypto.createHash('sha1').update(p.url).digest('hex').slice(0, 20)}`;
+        await upsertJurisprudenceRecord({
+          id,
+          court: classified.court,
+          kind: 'SUMULA',
+          sourceName: 'Dizer o Direito',
+          referenceCode: classified.referenceCode || `Súmula (${classified.court})`,
+          area: classified.area,
+          topics: classified.topics,
+          title: p.title,
+          summary: p.summary || (p.fullContent || '').slice(0, 420),
+          fullContent: p.fullContent || p.summary || '',
+          url: p.url,
+          publishedAt: p.publishedAt,
+          scheduledDate: '',
+          notifyEnabled: false,
+        });
+        if (classified.court === 'STF') stfCount += 1;
+        else stjCount += 1;
+        dodSumulasCount += 1;
+      }
+    }
+
+    const totalInDbRow = await prisma.$queryRawUnsafe(
+      `SELECT COUNT(*) as total FROM "JurisprudenceItem" WHERE "kind" = 'SUMULA'`
+    );
+    const totalSumulasInDb = Number(totalInDbRow?.[0]?.total || 0);
 
     res.json({
       ok: true,
       stjCount,
       stfCount,
+      dodSumulasCount,
       totalImported: stjCount + stfCount,
+      totalSumulasInDb,
       errors,
     });
   } catch (err) {

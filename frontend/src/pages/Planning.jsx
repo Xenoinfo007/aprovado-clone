@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ChevronLeft,
   ChevronRight,
@@ -185,8 +186,9 @@ export default function Planning() {
     e.target.value = '';
     if (!file) return;
 
-    if (!file.name.toLowerCase().endsWith('.pdf')) {
-      setPdfError('Selecione um arquivo no formato .pdf.');
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.pdf') && !lower.endsWith('.xlsx') && !lower.endsWith('.txt') && !lower.endsWith('.csv')) {
+      setPdfError('Selecione um arquivo .pdf, .xlsx ou .txt.');
       return;
     }
 
@@ -609,232 +611,264 @@ export default function Planning() {
         </div>
       )}
 
-      {/* Modal de Importação de Cronograma PDF */}
-      {showPdfModal && (
-        <div className="modal-backdrop fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="modal-panel bg-white rounded-2xl shadow-2xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh]">
-            <input
-              ref={pdfInputRef}
-              type="file"
-              accept=".pdf,application/pdf"
-              onChange={handlePdfFileSelected}
-              className="hidden"
-            />
+      {/* Modal de Importação de Cronograma (PDF, Excel .xlsx ou Texto — via Portal) */}
+      {showPdfModal &&
+        createPortal(
+          <div
+            className="modal-backdrop fixed inset-0 z-[100] bg-slate-950/60 backdrop-blur-[3px] flex items-center justify-center p-4"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShowPdfModal(false);
+            }}
+          >
+            <div className="modal-panel reader-modal-shadow bg-white rounded-2xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh] border border-slate-200">
+              <input
+                ref={pdfInputRef}
+                type="file"
+                accept=".pdf,.xlsx,.txt,.csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain"
+                onChange={handlePdfFileSelected}
+                className="hidden"
+              />
 
-            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
-              <div>
-                <h3 className="text-lg font-semibold text-gray-800">
-                  Importar Cronograma em PDF
-                </h3>
-                <p className="text-xs text-gray-500">
-                  O Aprovado lê o PDF, identifica matérias, dias da semana e carga horária e monta seu planejamento semanal.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowPdfModal(false)}
-                className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-5 overflow-y-auto flex-1">
-              {/* Área de Upload do PDF */}
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-indigo-50/70 border border-dashed border-indigo-300 rounded-xl p-4">
+              <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-slate-50">
                 <div>
-                  <p className="text-xs font-bold text-indigo-900">
-                    {pdfFileName ? `Arquivo selecionado: ${pdfFileName}` : 'Selecione o arquivo .pdf do seu cronograma'}
+                  <h3 className="text-lg font-semibold text-gray-800">
+                    Importar Cronograma (PDF, Excel ou Texto)
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    Lê seu cronograma, extrai matérias, dias da semana e carga horária e aplica direto ao planejamento.
                   </p>
-                  <p className="text-[11px] text-indigo-700/80 mt-0.5">
-                    Funciona com cronogramas digitais (Word, Google Docs, Estratégia, Gran, etc.).
-                  </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={analyzingPdf}
-                  onClick={() => pdfInputRef.current?.click()}
-                  className="bg-[#5252D4] hover:bg-[#4343B8] disabled:opacity-60 text-white text-xs font-semibold px-4 py-2 rounded-full flex items-center gap-1.5"
-                >
-                  <FileUp size={14} />
-                  {analyzingPdf ? 'Lendo PDF...' : 'Escolher arquivo .PDF'}
-                </button>
-              </div>
-
-              {pdfError && (
-                <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-4 py-3 text-xs flex items-center gap-2">
-                  <AlertCircle size={15} className="shrink-0" />
-                  <span>{pdfError}</span>
-                </div>
-              )}
-
-              {pdfWarning && (
-                <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-3 text-xs flex items-center gap-2">
-                  <AlertCircle size={15} className="shrink-0 text-amber-600" />
-                  <span>{pdfWarning}</span>
-                </div>
-              )}
-
-              {/* Texto extraído / fallback editável */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-gray-600">
-                    Texto lido do PDF (ou cole seu cronograma aqui para ajustar):
-                  </label>
-                  <button
-                    type="button"
-                    disabled={analyzingPdf || !pdfRawText.trim()}
-                    onClick={handleAnalyzeRawText}
-                    className="text-xs font-semibold text-[#5252D4] hover:underline disabled:opacity-40"
-                  >
-                    Reanalisar texto
-                  </button>
-                </div>
-                <textarea
-                  rows={4}
-                  value={pdfRawText}
-                  onChange={(e) => setPdfRawText(e.target.value)}
-                  placeholder={'Exemplo:\nSegunda: Direito Penal - 2h\nSegunda: Raciocínio Lógico - 1h30\nTerça: Direito Administrativo - 2h'}
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono bg-gray-50"
-                />
-              </div>
-
-              {/* Pré-visualização editável das metas semanais detectadas */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-gray-600">
-                    Metas Semanais Detectadas ({previewWeekly.length})
-                  </h4>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPreviewWeekly((prev) => [
-                        ...prev,
-                        { subjectName: '', matchedSubjectId: null, hours: 2, minutes: 0, days: [] },
-                      ])
-                    }
-                    className="text-xs font-semibold text-[#5252D4] hover:underline"
-                  >
-                    + Adicionar linha
-                  </button>
-                </div>
-
-                {previewWeekly.length === 0 ? (
-                  <p className="text-xs text-gray-400 italic py-4 text-center border border-gray-200 rounded-lg">
-                    Envie um PDF ou cole o texto acima e clique em "Reanalisar texto" para ver as metas geradas.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {previewWeekly.map((item, idx) => (
-                      <div
-                        key={idx}
-                        className="flex flex-wrap items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg p-2.5"
-                      >
-                        <input
-                          type="text"
-                          value={item.subjectName}
-                          onChange={(e) =>
-                            setPreviewWeekly((prev) =>
-                              prev.map((row, i) =>
-                                i === idx
-                                  ? { ...row, subjectName: e.target.value, matchedSubjectId: null }
-                                  : row
-                              )
-                            )
-                          }
-                          placeholder="Nome da matéria"
-                          className="flex-1 min-w-[180px] border border-gray-300 rounded px-2.5 py-1 text-xs bg-white font-semibold"
-                        />
-
-                        {item.matchedSubjectId ? (
-                          <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
-                            Já cadastrada
-                          </span>
-                        ) : (
-                          <span className="text-[10px] font-bold bg-indigo-100 text-[#5252D4] px-2 py-0.5 rounded-full">
-                            Criar nova
-                          </span>
-                        )}
-
-                        <div className="flex items-center gap-1 text-xs">
-                          <input
-                            type="number"
-                            min="0"
-                            max="60"
-                            value={item.hours}
-                            onChange={(e) =>
-                              setPreviewWeekly((prev) =>
-                                prev.map((row, i) => (i === idx ? { ...row, hours: e.target.value } : row))
-                              )
-                            }
-                            className="w-14 border border-gray-300 rounded px-1.5 py-1 text-xs text-center bg-white"
-                          />
-                          <span>h</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max="59"
-                            value={item.minutes}
-                            onChange={(e) =>
-                              setPreviewWeekly((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx ? { ...row, minutes: e.target.value } : row
-                                )
-                              )
-                            }
-                            className="w-14 border border-gray-300 rounded px-1.5 py-1 text-xs text-center bg-white"
-                          />
-                          <span>m</span>
-                        </div>
-
-                        {item.days?.length > 0 && (
-                          <span className="text-[10px] text-gray-500">({item.days.join(', ')})</span>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPreviewWeekly((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="text-gray-400 hover:text-[#CC2947] p-1"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-2">
-              <span className="text-xs text-gray-500">
-                {previewDaily.length > 0
-                  ? `${previewDaily.length} bloco(s) distribuído(s) na grade Seg–Dom`
-                  : 'Matérias novas serão cadastradas automaticamente'}
-              </span>
-              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowPdfModal(false)}
-                  className="bg-white border border-gray-300 text-gray-700 text-xs font-medium px-4 py-2 rounded-full"
+                  className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-200"
                 >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  disabled={previewWeekly.length === 0 || applyingImport}
-                  onClick={handleApplyPdfImport}
-                  className="bg-[#5252D4] hover:bg-[#4343B8] disabled:opacity-50 text-white text-xs font-semibold px-5 py-2 rounded-full flex items-center gap-1.5"
-                >
-                  <CheckCircle2 size={14} />
-                  {applyingImport ? 'Aplicando...' : 'Aplicar ao Planejamento Semanal'}
+                  <X size={18} />
                 </button>
               </div>
+
+              <div className="p-6 space-y-5 overflow-y-auto flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-3 bg-indigo-50/70 border border-dashed border-indigo-300 rounded-xl p-4">
+                  <div>
+                    <p className="text-xs font-bold text-indigo-900">
+                      {pdfFileName
+                        ? `Arquivo selecionado: ${pdfFileName}`
+                        : 'Selecione o arquivo .PDF, .XLSX ou .TXT do seu cronograma'}
+                    </p>
+                    <p className="text-[11px] text-indigo-700/80 mt-0.5">
+                      Compatível com PDFs digitais (Word, Google Docs, Canva, Estratégia, Gran) e planilhas Excel.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={analyzingPdf}
+                    onClick={() => pdfInputRef.current?.click()}
+                    className="bg-[#5252D4] hover:bg-[#4343B8] disabled:opacity-60 text-white text-xs font-semibold px-4 py-2 rounded-full flex items-center gap-1.5"
+                  >
+                    <FileUp size={14} />
+                    {analyzingPdf ? 'Lendo arquivo...' : 'Escolher arquivo'}
+                  </button>
+                </div>
+
+                {pdfError && (
+                  <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-4 py-3 text-xs flex items-center gap-2">
+                    <AlertCircle size={15} className="shrink-0" />
+                    <span>{pdfError}</span>
+                  </div>
+                )}
+
+                {pdfWarning && (
+                  <div className="bg-slate-100 border border-slate-300 text-slate-800 rounded-xl px-4 py-3 text-xs flex items-center gap-2">
+                    <AlertCircle size={15} className="shrink-0 text-[#5252D4]" />
+                    <span>{pdfWarning}</span>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-gray-600">
+                      Texto lido do cronograma (você pode colar ou editar livremente):
+                    </label>
+                    <button
+                      type="button"
+                      disabled={analyzingPdf || !pdfRawText.trim()}
+                      onClick={handleAnalyzeRawText}
+                      className="bg-indigo-50 hover:bg-indigo-100 text-[#5252D4] text-xs font-semibold px-3 py-1 rounded-full disabled:opacity-40"
+                    >
+                      Analisar texto
+                    </button>
+                  </div>
+                  <textarea
+                    rows={4}
+                    value={pdfRawText}
+                    onChange={(e) => setPdfRawText(e.target.value)}
+                    placeholder={'Exemplo:\nSegunda: Direito Penal - 2h\nSegunda: Raciocínio Lógico - 1h30\nTerça: Direito Administrativo - 2h'}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono bg-gray-50"
+                  />
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-gray-600">
+                      Metas Detectadas ({previewWeekly.length})
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewWeekly((prev) => [
+                          ...prev,
+                          {
+                            subjectName: subjects[0]?.name || '',
+                            matchedSubjectId: subjects[0]?.id || null,
+                            hours: 2,
+                            minutes: 0,
+                            days: [],
+                          },
+                        ])
+                      }
+                      className="bg-indigo-50 hover:bg-indigo-100 text-[#5252D4] text-xs font-semibold px-3 py-1 rounded-full flex items-center gap-1"
+                    >
+                      <Plus size={12} />
+                      Adicionar matéria
+                    </button>
+                  </div>
+
+                  {previewWeekly.length === 0 ? (
+                    <p className="text-xs text-gray-400 italic py-5 text-center border border-dashed border-gray-200 rounded-lg">
+                      Envie um arquivo, cole o texto acima e clique em "Analisar texto" ou clique em "+ Adicionar matéria".
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {previewWeekly.map((item, idx) => (
+                        <div
+                          key={idx}
+                          className="flex flex-wrap items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg p-2.5"
+                        >
+                          <input
+                            type="text"
+                            list="aprovado-subjects-datalist"
+                            value={item.subjectName}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const found = subjects.find(
+                                (s) => s.name.toLowerCase() === val.trim().toLowerCase()
+                              );
+                              setPreviewWeekly((prev) =>
+                                prev.map((row, i) =>
+                                  i === idx
+                                    ? {
+                                        ...row,
+                                        subjectName: val,
+                                        matchedSubjectId: found ? found.id : null,
+                                      }
+                                    : row
+                                )
+                              );
+                            }}
+                            placeholder="Digite ou escolha a matéria"
+                            className="flex-1 min-w-[180px] border border-gray-300 rounded px-2.5 py-1.5 text-xs bg-white font-semibold"
+                          />
+
+                          {item.matchedSubjectId ? (
+                            <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
+                              Já cadastrada
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold bg-indigo-100 text-[#5252D4] px-2 py-0.5 rounded-full">
+                              Criar nova
+                            </span>
+                          )}
+
+                          <div className="flex items-center gap-1 text-xs">
+                            <input
+                              type="number"
+                              min="0"
+                              max="60"
+                              value={item.hours}
+                              onChange={(e) =>
+                                setPreviewWeekly((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, hours: e.target.value } : row
+                                  )
+                                )
+                              }
+                              className="w-14 border border-gray-300 rounded px-1.5 py-1 text-xs text-center bg-white"
+                            />
+                            <span>h</span>
+                            <input
+                              type="number"
+                              min="0"
+                              max="59"
+                              value={item.minutes}
+                              onChange={(e) =>
+                                setPreviewWeekly((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, minutes: e.target.value } : row
+                                  )
+                                )
+                              }
+                              className="w-14 border border-gray-300 rounded px-1.5 py-1 text-xs text-center bg-white"
+                            />
+                            <span>m</span>
+                          </div>
+
+                          {item.days?.length > 0 && (
+                            <span className="text-[10px] text-gray-500">
+                              ({item.days.join(', ')})
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewWeekly((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="text-gray-400 hover:text-[#CC2947] p-1"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      ))}
+
+                      <datalist id="aprovado-subjects-datalist">
+                        {subjects.map((s) => (
+                          <option key={s.id} value={s.name} />
+                        ))}
+                      </datalist>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex items-center justify-between gap-2">
+                <span className="text-xs text-gray-500">
+                  {previewDaily.length > 0
+                    ? `${previewDaily.length} bloco(s) distribuído(s) na grade Seg–Dom`
+                    : 'Matérias novas serão cadastradas automaticamente'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowPdfModal(false)}
+                    className="bg-white border border-gray-300 text-gray-700 text-xs font-medium px-4 py-2 rounded-full"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={previewWeekly.length === 0 || applyingImport}
+                    onClick={handleApplyPdfImport}
+                    className="bg-[#5252D4] hover:bg-[#4343B8] disabled:opacity-50 text-white text-xs font-semibold px-5 py-2 rounded-full flex items-center gap-1.5"
+                  >
+                    <CheckCircle2 size={14} />
+                    {applyingImport ? 'Aplicando...' : 'Aplicar ao Planejamento'}
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

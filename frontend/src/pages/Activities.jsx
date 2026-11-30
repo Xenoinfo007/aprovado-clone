@@ -176,7 +176,7 @@ const CalendarSideRow = memo(function CalendarSideRow({ item, onEdit }) {
   return (
     <div
       onClick={() => onEdit(act)}
-      className="py-2.5 cursor-pointer hover:bg-emerald-50/70 rounded px-2 -mx-2 transition-colors"
+      className="py-2.5 cursor-pointer hover:bg-white rounded px-2 -mx-2 transition-colors"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -653,7 +653,7 @@ export default function Activities() {
           onClick={() => handleSwitchSubTab('calendario')}
           className={`px-6 py-3 text-xs font-semibold tracking-wider uppercase rounded-t-md transition-colors ${
             subTab === 'calendario'
-              ? 'bg-[#E9F7EF] text-emerald-900 border-t border-x border-emerald-200 shadow-sm'
+              ? 'bg-white text-gray-800 border-t border-x border-gray-200 shadow-sm'
               : 'bg-[#D6D6D6] hover:bg-[#CBCBCB] text-gray-600'
           }`}
         >
@@ -672,14 +672,8 @@ export default function Activities() {
         </button>
       </div>
 
-      {/* Container principal: verde suave no Calendário, branco no Histórico */}
-      <div
-        className={`rounded-b-xl rounded-tr-xl border shadow-sm p-6 ${
-          subTab === 'calendario'
-            ? 'bg-[#E9F7EF] border-emerald-200'
-            : 'bg-white border-gray-200'
-        }`}
-      >
+      {/* Container principal branco e neutro */}
+      <div className="bg-white rounded-b-xl rounded-tr-xl border border-gray-200 shadow-sm p-6">
         {subTab === 'historico' ? (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -907,19 +901,19 @@ export default function Activities() {
             </div>
           </div>
         ) : (
-          /* Aba CALENDÁRIO com fundo verde suave e navegação centralizada no mês */
+          /* Aba CALENDÁRIO com bordas neutras e destaque verde apenas nos quadrados dos dias estudados */
           <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-3 items-center gap-3">
               {/* Total estudado no mês à esquerda */}
               <div className="flex items-center gap-2">
-                <span className="bg-emerald-600 text-white text-xs font-bold px-3.5 py-1.5 rounded-full shadow-sm">
+                <span className="bg-[#E5E5FA] text-[#5252D4] text-xs font-bold px-3.5 py-1.5 rounded-full">
                   Total no mês: {formatDuration(monthTotalSeconds)}
                 </span>
                 {!isViewingCurrentMonth && (
                   <button
                     type="button"
                     onClick={handleGoToday}
-                    className="bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-xs font-semibold px-3 py-1 rounded-full transition-colors"
+                    className="bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 text-xs font-semibold px-3 py-1 rounded-full transition-colors"
                   >
                     Hoje
                   </button>
@@ -931,20 +925,20 @@ export default function Activities() {
                 <button
                   type="button"
                   onClick={handlePrevMonth}
-                  className="bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-800 p-2 rounded-full shadow-sm transition-colors"
+                  className="bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 p-2 rounded-full transition-colors"
                   title="Mês anterior"
                 >
                   <ChevronLeft size={18} />
                 </button>
 
-                <h2 className="min-w-[200px] text-center text-xl font-semibold text-emerald-950 tracking-tight select-none">
+                <h2 className="min-w-[200px] text-center text-xl font-semibold text-gray-800 tracking-tight select-none">
                   {MONTHS_PT[calendarDate.getMonth()]} {calendarDate.getFullYear()}
                 </h2>
 
                 <button
                   type="button"
                   onClick={handleNextMonth}
-                  className="bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-800 p-2 rounded-full shadow-sm transition-colors"
+                  className="bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 p-2 rounded-full transition-colors"
                   title="Próximo mês"
                 >
                   <ChevronRight size={18} />
@@ -969,23 +963,23 @@ export default function Activities() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Grade Mensal com paleta verde suave */}
-              <div className="lg:col-span-8 bg-[#F4FBF7] border border-emerald-200 rounded-xl overflow-hidden shadow-sm">
-                <div className="grid grid-cols-7 bg-emerald-100/90 border-b border-emerald-200">
+              {/* Grade Mensal limpa — verde aplicado somente nos dias estudados */}
+              <div className="lg:col-span-8 bg-white border border-gray-200 rounded-xl overflow-hidden">
+                <div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200">
                   {WEEKDAYS.map((w) => (
                     <div
                       key={w}
-                      className="py-2.5 text-center text-[11px] font-bold uppercase text-emerald-900"
+                      className="py-2.5 text-center text-[11px] font-bold uppercase text-gray-500"
                     >
                       {w}
                     </div>
                   ))}
                 </div>
 
-                <div className="grid grid-cols-7 divide-x divide-y divide-emerald-100">
+                <div className="grid grid-cols-7 divide-x divide-y divide-gray-200">
                   {calendarCells.map((cell, idx) => {
                     if (!cell) {
-                      return <div key={`empty-${idx}`} className="h-24 bg-emerald-50/40" />;
+                      return <div key={`empty-${idx}`} className="h-24 bg-gray-50/50" />;
                     }
 
                     const bucket = calendarSummaryByDay[cell.dateKey];
@@ -1003,24 +997,30 @@ export default function Activities() {
                           setVisibleCalendarDayCount(INITIAL_CALENDAR_DAY_BATCH);
                         }}
                         className={`h-24 p-2 text-left flex flex-col justify-between transition-colors ${
-                          isSelected
-                            ? 'bg-emerald-200/70 ring-2 ring-inset ring-emerald-600'
-                            : dayCount > 0
-                            ? 'bg-emerald-50/90 hover:bg-emerald-100/80'
-                            : 'bg-white/75 hover:bg-emerald-50/60'
+                          dayCount > 0
+                            ? isSelected
+                              ? 'bg-emerald-200/80 ring-2 ring-inset ring-emerald-600'
+                              : 'bg-emerald-100/75 hover:bg-emerald-100'
+                            : isSelected
+                            ? 'bg-slate-50 ring-2 ring-inset ring-[#5252D4]'
+                            : 'bg-white hover:bg-gray-50'
                         }`}
                       >
                         <div className="flex items-center justify-between w-full">
                           <span
                             className={`text-xs font-semibold w-6 h-6 rounded-full flex items-center justify-center ${
-                              isToday ? 'bg-emerald-600 text-white' : 'text-emerald-950'
+                              isToday
+                                ? 'bg-[#5252D4] text-white'
+                                : dayCount > 0
+                                ? 'text-emerald-950'
+                                : 'text-gray-700'
                             }`}
                           >
                             {cell.day}
                           </span>
 
                           {daySeconds > 0 && (
-                            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-200 px-1.5 py-0.5 rounded-full">
+                            <span className="text-[10px] font-bold text-emerald-900 bg-white/85 px-1.5 py-0.5 rounded-full">
                               {formatDuration(daySeconds)}
                             </span>
                           )}
@@ -1038,7 +1038,7 @@ export default function Activities() {
                                 />
                               ))}
                             </div>
-                            <p className="text-[10px] text-emerald-800/80 font-medium truncate">
+                            <p className="text-[10px] text-emerald-900/80 font-medium truncate">
                               {dayCount} {dayCount === 1 ? 'atividade' : 'atividades'}
                             </p>
                           </div>
@@ -1049,16 +1049,16 @@ export default function Activities() {
                 </div>
               </div>
 
-              {/* Detalhes do Dia Selecionado */}
-              <div className="lg:col-span-4 bg-white/90 border border-emerald-200 rounded-xl p-4 space-y-3 shadow-sm">
-                <div className="flex items-center justify-between border-b border-emerald-100 pb-3">
+              {/* Detalhes do Dia Selecionado (limpo e neutro) */}
+              <div className="lg:col-span-4 bg-gray-50/70 border border-gray-200 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between border-b border-gray-200 pb-3">
                   <div className="flex items-center gap-2">
-                    <CalendarIcon size={16} className="text-emerald-600" />
-                    <h3 className="text-sm font-bold text-emerald-950">
+                    <CalendarIcon size={16} className="text-[#5252D4]" />
+                    <h3 className="text-sm font-bold text-gray-800">
                       {formatDateBR(selectedCalendarDay)}
                     </h3>
                   </div>
-                  <span className="text-xs font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                  <span className="text-xs font-bold text-[#5252D4] bg-[#E5E5FA] px-2.5 py-0.5 rounded-full">
                     {formatDuration(selectedDayBucket.totalSeconds)}
                   </span>
                 </div>
@@ -1075,14 +1075,14 @@ export default function Activities() {
                           startedAt: new Date(`${selectedCalendarDay}T09:00:00`).toISOString(),
                         })
                       }
-                      className="text-xs font-semibold text-emerald-700 hover:underline"
+                      className="text-xs font-semibold text-[#5252D4] hover:underline"
                     >
                       + Registrar atividade nesta data
                     </button>
                   </div>
                 ) : (
                   <>
-                    <div className="divide-y divide-emerald-100 max-h-[520px] overflow-y-auto pr-1">
+                    <div className="divide-y divide-gray-200 max-h-[520px] overflow-y-auto pr-1">
                       {visibleSelectedDayItems.map((item) => (
                         <CalendarSideRow
                           key={item.id}
@@ -1098,7 +1098,7 @@ export default function Activities() {
                         onClick={() =>
                           setVisibleCalendarDayCount((prev) => prev + CALENDAR_DAY_BATCH_STEP)
                         }
-                        className="w-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold py-1.5 rounded-full"
+                        className="w-full bg-white hover:bg-indigo-50 border border-indigo-200 text-[#5252D4] text-xs font-semibold py-1.5 rounded-full"
                       >
                         Carregar mais ({remainingSelectedDayCount} restantes)
                       </button>

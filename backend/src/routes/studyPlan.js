@@ -5,6 +5,7 @@ import {
   extractTextFromPdfBuffer,
   parseScheduleTextToWeeklyPlan,
 } from '../utils/pdfTextExtractor.js';
+import { parseXlsxBuffer } from '../utils/xlsxHelper.js';
 
 const router = express.Router();
 
@@ -223,18 +224,33 @@ router.post('/import-pdf', async (req, res) => {
     let extractedText = String(rawText || '').trim();
 
     if (!extractedText) {
-      if (!String(filename).toLowerCase().endsWith('.pdf')) {
-        return res.status(400).json({
-          error: 'Envie um arquivo no formato .pdf ou cole o texto do cronograma.',
-        });
-      }
+      const lowerName = String(filename).toLowerCase();
       if (!fileBase64 || typeof fileBase64 !== 'string') {
-        return res.status(400).json({ error: 'Arquivo PDF não recebido.' });
+        return res.status(400).json({ error: 'Arquivo do cronograma não recebido.' });
       }
 
       const cleanBase64 = fileBase64.includes(',') ? fileBase64.split(',').pop() : fileBase64;
-      const pdfBuffer = Buffer.from(cleanBase64, 'base64');
-      extractedText = extractTextFromPdfBuffer(pdfBuffer);
+      const fileBuffer = Buffer.from(cleanBase64, 'base64');
+
+      if (lowerName.endsWith('.pdf')) {
+        extractedText = await extractTextFromPdfBuffer(fileBuffer);
+      } else if (lowerName.endsWith('.xlsx')) {
+        const sheets = parseXlsxBuffer(fileBuffer);
+        const lines = [];
+        for (const sh of sheets) {
+          for (const row of sh.rows || []) {
+            const joined = row.map((c) => String(c || '').trim()).filter(Boolean).join(' - ');
+            if (joined) lines.push(joined);
+          }
+        }
+        extractedText = lines.join('\n');
+      } else if (lowerName.endsWith('.txt') || lowerName.endsWith('.csv')) {
+        extractedText = fileBuffer.toString('utf8');
+      } else {
+        return res.status(400).json({
+          error: 'Envie um arquivo .pdf, .xlsx ou .txt (ou cole o texto do cronograma).',
+        });
+      }
     }
 
     const existingSubjects = await prisma.subject.findMany({
@@ -245,12 +261,13 @@ router.post('/import-pdf', async (req, res) => {
     const parsed = parseScheduleTextToWeeklyPlan(extractedText, existingSubjects);
 
     let warning = null;
-    if (!extractedText || extractedText.length < 20) {
+    const letterCount = (extractedText.match(/[a-zA-ZÀ-ÿ]/g) || []).length;
+    if (!extractedText || extractedText.length < 20 || letterCount < 10) {
       warning =
-        'Não foi possível extrair texto selecionável deste PDF (ele pode ser um PDF escaneado como imagem ou protegido). Você pode colar o texto do cronograma abaixo para gerar o planejamento automaticamente.';
+        'Este PDF parece ser escaneado como imagem ou usar codificação protegida (sem texto legível). Você pode copiar/colar o texto do cronograma no campo abaixo ou adicionar as matérias diretamente na lista abaixo.';
     } else if (parsed.weeklyItems.length === 0) {
       warning =
-        'Texto extraído do PDF, mas não encontramos o padrão "Matéria + carga horária". Você pode editar o texto abaixo (ex.: "Segunda: Direito Penal - 2h") e clicar em Reanalisar.';
+        'Texto lido com sucesso, mas não reconhecemos automaticamente os nomes das matérias. Ajuste o texto abaixo (ex.: "Segunda: Direito Penal - 2h") e clique em Reanalisar, ou clique em "+ Adicionar linha".';
     }
 
     res.json({
