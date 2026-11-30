@@ -77,12 +77,11 @@ export default function Activities() {
 
   const fileInputRef = useRef(null);
 
-  const [subTab, setSubTab] = useState('historico'); // 'calendario' | 'historico'
+  const [subTab, setSubTab] = useState('historico');
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [importFeedback, setImportFeedback] = useState(null);
 
-  // Filtros do Histórico
   const [subjectInput, setSubjectInput] = useState('');
   const [contentInput, setContentInput] = useState('');
   const [startDateInput, setStartDateInput] = useState('');
@@ -95,7 +94,6 @@ export default function Activities() {
     endDate: '',
   });
 
-  // Estado do Calendário
   const [calendarDate, setCalendarDate] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -214,7 +212,6 @@ export default function Activities() {
     return Array.from(groupsMap.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
   }, [filteredActivities]);
 
-  // Exportação real em .xlsx via backend
   const handleExportExcel = async () => {
     if (filteredActivities.length === 0) {
       alert('Não há atividades no período/filtro selecionado para exportar.');
@@ -232,7 +229,6 @@ export default function Activities() {
     }
   };
 
-  // Importação exclusiva de arquivos .xlsx
   const handleImportFileChange = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -251,10 +247,19 @@ export default function Activities() {
     try {
       const result = await importHistoryXlsx(file);
       const parts = [];
+      if (result.updatedActivities > 0) {
+        parts.push(`${result.updatedActivities} registro(s) com data corrigida`);
+      }
       if (result.createdSubjects > 0) parts.push(`${result.createdSubjects} matéria(s) adicionada(s)`);
       if (result.createdContents > 0) parts.push(`${result.createdContents} conteúdo(s)`);
-      parts.push(`${result.importedActivities} registro(s) importado(s)`);
+      if (result.importedActivities > 0) {
+        parts.push(`${result.importedActivities} novo(s) registro(s) importado(s)`);
+      }
       if (result.importedNotes > 0) parts.push(`${result.importedNotes} anotação(ões)`);
+
+      if (parts.length === 0) {
+        parts.push('nenhum registro novo');
+      }
 
       const dupMsg =
         result.skippedDuplicates > 0
@@ -263,7 +268,7 @@ export default function Activities() {
 
       setImportFeedback({
         type: 'success',
-        text: `Histórico importado para Matérias e Atividades: ${parts.join(', ')}${dupMsg}`,
+        text: `Histórico sincronizado: ${parts.join(', ')}${dupMsg}`,
       });
     } catch (err) {
       const msg =
@@ -276,7 +281,6 @@ export default function Activities() {
     }
   };
 
-  // Dados auxiliares da aba Calendário
   const activitiesByDayMap = useMemo(() => {
     const map = {};
     activities.forEach((act) => {
@@ -334,7 +338,6 @@ export default function Activities() {
         className="hidden"
       />
 
-      {/* Abas superiores estilo pasta: CALENDÁRIO | HISTÓRICO */}
       <div className="flex items-end gap-1">
         <button
           type="button"
@@ -360,11 +363,9 @@ export default function Activities() {
         </button>
       </div>
 
-      {/* Container principal branco */}
       <div className="bg-white rounded-b-xl rounded-tr-xl border border-gray-200 shadow-sm p-6">
         {subTab === 'historico' ? (
           <div className="space-y-6">
-            {/* Cabeçalho */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-2xl font-light text-gray-700 tracking-tight">Histórico</h2>
 
@@ -417,9 +418,7 @@ export default function Activities() {
               </div>
             )}
 
-            {/* Corpo em 2 colunas: Filtros à esquerda | Linha do tempo à direita */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Painel Lateral de Filtros */}
               <form
                 onSubmit={handleApplyFilters}
                 className="lg:col-span-4 xl:col-span-3 lg:border-r lg:border-gray-200 lg:pr-6 space-y-5"
@@ -528,7 +527,6 @@ export default function Activities() {
                 </div>
               </form>
 
-              {/* Linha do Tempo Agrupada por Data */}
               <div className="lg:col-span-8 xl:col-span-9 space-y-8">
                 {loading && activities.length === 0 ? (
                   <p className="text-center text-xs text-gray-400 py-12">
@@ -647,7 +645,6 @@ export default function Activities() {
             </div>
           </div>
         ) : (
-          /* Aba CALENDÁRIO */
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">

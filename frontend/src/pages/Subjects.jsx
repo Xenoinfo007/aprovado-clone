@@ -89,7 +89,6 @@ export default function Subjects() {
   const [exporting, setExporting] = useState(false);
   const [importFeedback, setImportFeedback] = useState(null);
 
-  // Agrupa atividades, tempo, formas de estudo e anotações por matéria
   const statsBySubject = useMemo(() => {
     const map = {};
     activities.forEach((act) => {
@@ -139,10 +138,19 @@ export default function Subjects() {
     try {
       const result = await importHistoryXlsx(file);
       const parts = [];
+      if (result.updatedActivities > 0) {
+        parts.push(`${result.updatedActivities} registro(s) com data corrigida`);
+      }
       if (result.createdSubjects > 0) parts.push(`${result.createdSubjects} matéria(s) nova(s)`);
       if (result.createdContents > 0) parts.push(`${result.createdContents} conteúdo(s)`);
-      parts.push(`${result.importedActivities} registro(s) de estudo/formas de estudo`);
+      if (result.importedActivities > 0) {
+        parts.push(`${result.importedActivities} novo(s) registro(s) importado(s)`);
+      }
       if (result.importedNotes > 0) parts.push(`${result.importedNotes} anotação(ões)`);
+
+      if (parts.length === 0) {
+        parts.push('nenhum registro novo');
+      }
 
       const dupMsg =
         result.skippedDuplicates > 0
@@ -510,7 +518,6 @@ export default function Subjects() {
 
                 {isExpanded && (
                   <div className="slide-down-in bg-gray-50/70 border-t border-gray-100 px-5 py-4 space-y-4">
-                    {/* Resumo das Formas de Estudo presentes nesta matéria */}
                     {studyFormsEntries.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-[11px] font-semibold text-gray-500 mr-1 flex items-center gap-1">
@@ -533,7 +540,6 @@ export default function Subjects() {
                       </div>
                     )}
 
-                    {/* Alternância interna: Anotações & Formas de Estudo | Conteúdos do Edital */}
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-2.5">
                       <div className="flex items-center gap-1.5">
                         <button
