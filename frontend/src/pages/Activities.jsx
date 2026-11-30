@@ -19,6 +19,7 @@ import {
 import { useStudy } from '../context/StudyContext';
 import { formatDuration, formatTimeHHMM } from '../utils/formatters';
 import { getStudyMethodMeta } from '../utils/studyConstants';
+import { ListSkeleton } from '../components/common/SkeletonLoaders';
 
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const MONTHS_PT = [
@@ -855,9 +856,7 @@ export default function Activities() {
 
               <div className="lg:col-span-8 xl:col-span-9 space-y-8">
                 {loading && activities.length === 0 ? (
-                  <p className="text-center text-xs text-gray-400 py-12">
-                    Carregando histórico de estudos...
-                  </p>
+                  <ListSkeleton rows={5} />
                 ) : visibleGroupedDays.length === 0 ? (
                   <div className="text-center py-14 space-y-2 border border-dashed border-gray-200 rounded-xl">
                     <p className="text-sm text-gray-500">

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   DownloadCloud,
   RefreshCw,
@@ -34,6 +34,33 @@ export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, child
     releaseUrl: 'https://github.com/Xenoinfo007/aprovado-clone/releases/latest',
   });
   const [bannerDismissed, setBannerDismissed] = useState(false);
+
+  // Refs e posição do indicador deslizante nas abas do menu superior
+  const navContainerRef = useRef(null);
+  const tabButtonRefs = useRef({});
+  const [sliderStyle, setSliderStyle] = useState({ left: 0, width: 0, ready: false });
+
+  const updateSliderPosition = useCallback(() => {
+    const activeBtn = tabButtonRefs.current[activeTab];
+    const container = navContainerRef.current;
+    if (!activeBtn || !container) return;
+
+    const left = activeBtn.offsetLeft;
+    const width = activeBtn.offsetWidth;
+    if (width > 0) {
+      setSliderStyle({ left, width, ready: true });
+    }
+  }, [activeTab]);
+
+  useLayoutEffect(() => {
+    updateSliderPosition();
+  }, [updateSliderPosition, pendingReviews]);
+
+  useEffect(() => {
+    const handleResize = () => updateSliderPosition();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [updateSliderPosition]);
 
   useEffect(() => {
     api
@@ -121,12 +148,12 @@ export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, child
         <div
           className={`slide-down-in text-xs px-4 py-2 flex flex-wrap items-center justify-center gap-3 shadow-sm ${
             updateStatus.state === 'error'
-              ? 'bg-amber-50 text-amber-900 border-b border-amber-200'
+              ? 'bg-rose-50 text-rose-900 border-b border-rose-200'
               : 'bg-emerald-50 text-emerald-900 border-b border-emerald-200'
           }`}
         >
           {updateStatus.state === 'error' ? (
-            <AlertCircle size={14} className="shrink-0 text-amber-600" />
+            <AlertCircle size={14} className="shrink-0 text-rose-600" />
           ) : (
             <CheckCircle2 size={14} className="shrink-0 text-emerald-600" />
           )}
@@ -137,7 +164,7 @@ export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, child
               href={updateStatus.releaseUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3 py-0.5 rounded-full inline-flex items-center gap-1"
+              className="bg-rose-600 hover:bg-rose-700 text-white font-semibold px-3 py-0.5 rounded-full inline-flex items-center gap-1"
             >
               Baixar no GitHub
               <ExternalLink size={11} />
@@ -158,6 +185,7 @@ export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, child
       <header className="app-topbar sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-4 py-2.5 flex items-center justify-between gap-4">
           <button
+            type="button"
             onClick={() => onChangeTab('inicio')}
             className="flex items-center gap-2.5 shrink-0 group"
           >
@@ -169,17 +197,33 @@ export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, child
             </span>
           </button>
 
-          <nav className="hidden md:flex items-center gap-1 bg-slate-100/80 p-1 rounded-full border border-slate-200/70">
+          {/* Navegação desktop com indicador deslizante suave */}
+          <nav
+            ref={navContainerRef}
+            className="relative hidden md:flex items-center gap-1 bg-slate-100/85 p-1 rounded-full border border-slate-200/75"
+          >
+            <div
+              className="nav-pill-slider"
+              style={{
+                width: `${sliderStyle.width}px`,
+                transform: `translate3d(${sliderStyle.left}px, 0, 0)`,
+                opacity: sliderStyle.ready ? 1 : 0,
+              }}
+            />
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
+                  type="button"
+                  ref={(el) => {
+                    tabButtonRefs.current[item.id] = el;
+                  }}
                   onClick={() => onChangeTab(item.id)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 ${
+                  className={`relative z-10 px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 ${
                     active
-                      ? 'bg-slate-900 text-white shadow-sm scale-[1.02]'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/80'
+                      ? 'text-white'
+                      : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
                   {item.label}
@@ -215,7 +259,7 @@ export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, child
               {updateStatus.state === 'checking' ? (
                 <RefreshCw size={12} className="animate-spin text-[#5252D4]" />
               ) : updateStatus.state === 'error' ? (
-                <AlertCircle size={12} className="text-amber-600" />
+                <AlertCircle size={12} className="text-rose-600" />
               ) : (
                 <CheckCircle2 size={12} className="text-emerald-600" />
               )}
@@ -228,6 +272,7 @@ export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, child
           {NAV_ITEMS.map((item) => (
             <button
               key={item.id}
+              type="button"
               onClick={() => onChangeTab(item.id)}
               className={`px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap flex items-center gap-1 ${
                 activeTab === item.id ? 'bg-slate-900 text-white' : 'text-slate-600 bg-slate-100'

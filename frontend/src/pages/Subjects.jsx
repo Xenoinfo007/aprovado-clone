@@ -21,6 +21,7 @@ import {
 import { useStudy } from '../context/StudyContext';
 import { formatDuration, formatTimeHHMM } from '../utils/formatters';
 import { getStudyMethodMeta } from '../utils/studyConstants';
+import { ListSkeleton } from '../components/common/SkeletonLoaders';
 
 const INITIAL_SUBJECT_ACTIVITIES = 25;
 const SUBJECT_ACTIVITIES_STEP = 30;
@@ -376,7 +377,7 @@ export default function Subjects() {
       )}
 
       {loading && subjects.length === 0 ? (
-        <p className="text-center text-xs text-gray-400 py-10">Carregando matérias...</p>
+        <ListSkeleton rows={5} />
       ) : subjects.length === 0 ? (
         <div className="text-center py-12 space-y-2">
           <BookOpen size={32} className="mx-auto text-gray-300" />
@@ -406,7 +407,7 @@ export default function Subjects() {
             return (
               <div
                 key={sub.id}
-                className="border border-gray-200 rounded-lg bg-white shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                className="subject-card-anim border border-gray-200 rounded-lg bg-white"
               >
                 <div
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-lg border-l-4"

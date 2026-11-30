@@ -18,6 +18,7 @@ import {
 import { api } from '../services/api';
 import { useStudy } from '../context/StudyContext';
 import { formatDuration } from '../utils/formatters';
+import { ListSkeleton } from '../components/common/SkeletonLoaders';
 
 const WEEKDAYS_ORDERED = [
   { dayOfWeek: 1, short: 'Seg', label: 'Segunda-feira' },
@@ -386,7 +387,7 @@ export default function Planning() {
             </div>
             <div className="h-2.5 bg-gray-200 rounded-full overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-[#5252D4] to-emerald-500 transition-all duration-300"
+                className="h-full bg-gradient-to-r from-[#5252D4] to-emerald-500 progress-bar-fill"
                 style={{ width: `${summary.pct}%` }}
               />
             </div>
@@ -413,7 +414,7 @@ export default function Planning() {
 
         {/* Lista de Metas Semanais por Matéria */}
         {loading ? (
-          <p className="text-center text-xs text-gray-400 py-10">Carregando planejamento...</p>
+          <ListSkeleton rows={4} />
         ) : draftItems.length === 0 ? (
           <div className="text-center py-12 space-y-3 border border-dashed border-gray-200 rounded-xl">
             <Calendar size={32} className="mx-auto text-gray-300" />
@@ -517,7 +518,7 @@ export default function Planning() {
                   <div className="flex items-center gap-3">
                     <div className="flex-1 h-2 bg-gray-100 rounded-full overflow-hidden">
                       <div
-                        className="h-full rounded-full transition-all"
+                        className="h-full rounded-full progress-bar-fill"
                         style={{
                           width: `${pct}%`,
                           backgroundColor: sub?.color || '#5252D4',

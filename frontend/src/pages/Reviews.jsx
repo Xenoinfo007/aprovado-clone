@@ -12,6 +12,7 @@ import {
 import { api } from '../services/api';
 import { useStudy } from '../context/StudyContext';
 import { REVIEW_METHODS, getReviewMethodMeta } from '../utils/studyConstants';
+import { ListSkeleton } from '../components/common/SkeletonLoaders';
 
 function formatDateBR(iso) {
   const dt = new Date(iso);
@@ -391,7 +392,7 @@ export default function Reviews() {
 
       {/* Lista de Revisões */}
       {loading ? (
-        <p className="text-center text-xs text-gray-400 py-10">Carregando revisões...</p>
+        <ListSkeleton rows={4} />
       ) : filteredReviews.length === 0 ? (
         <div className="text-center py-12 space-y-2 border border-dashed border-gray-200 rounded-xl">
           <Calendar size={30} className="mx-auto text-gray-300" />
@@ -413,7 +414,7 @@ export default function Reviews() {
             return (
               <div
                 key={rev.id}
-                className={`flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border transition-colors ${
+                className={`pro-card-hover flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border ${
                   isDone
                     ? 'bg-gray-50/70 border-gray-200 opacity-75'
                     : isOverdue

@@ -20,6 +20,7 @@ import { useStudy } from '../context/StudyContext';
 import { formatDuration, formatTimeHHMM } from '../utils/formatters';
 import { getStudyMethodMeta } from '../utils/studyConstants';
 import ArticleReaderModal from '../components/common/ArticleReaderModal';
+import { ArticlesSkeleton } from '../components/common/SkeletonLoaders';
 
 const SHORT_DAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
@@ -484,9 +485,7 @@ export default function Dashboard() {
         </div>
 
         {loadingArticles ? (
-          <p className="text-xs text-gray-400 text-center py-8">
-            Carregando Dizer o Direito, Migalhas e decisões...
-          </p>
+          <ArticlesSkeleton />
         ) : !dizerFeatured && displayedArticles.length === 0 ? (
           <div className="text-center py-8 space-y-2 border border-dashed border-gray-200 rounded-xl p-4">
             <p className="text-xs text-gray-500">

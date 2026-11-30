@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ReaderSkeleton } from './SkeletonLoaders';
 import {
   X,
   ZoomIn,
@@ -246,10 +247,7 @@ export default function ArticleReaderModal({
 
             {/* Corpo de Leitura */}
             {loading ? (
-              <div className="py-16 text-center space-y-3">
-                <RefreshCw size={24} className="mx-auto animate-spin text-[#5252D4]" />
-                <p className="text-xs font-medium text-slate-500">{loadingText}</p>
-              </div>
+              <ReaderSkeleton label={loadingText} />
             ) : blocks.length === 0 ? (
               <p className="text-sm text-slate-500 italic py-6">
                 Conteúdo textual detalhado indisponível para este item.

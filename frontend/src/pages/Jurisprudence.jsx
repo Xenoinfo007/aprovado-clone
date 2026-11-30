@@ -24,6 +24,7 @@ import {
 import { api } from '../services/api';
 import { useStudy } from '../context/StudyContext';
 import ArticleReaderModal from '../components/common/ArticleReaderModal';
+import { ListSkeleton } from '../components/common/SkeletonLoaders';
 
 const LEGAL_AREAS = [
   'Direito Constitucional',
@@ -628,7 +629,7 @@ export default function Jurisprudence() {
 
       {/* Lista de Súmulas, Decisões, Dizer o Direito e Pautas (sem fundo amarelo!) */}
       {loading ? (
-        <p className="text-center text-xs text-gray-400 py-12">Carregando jurisprudência...</p>
+        <ListSkeleton rows={5} />
       ) : visibleItems.length === 0 ? (
         <div className="text-center py-12 space-y-3 border border-dashed border-gray-200 rounded-xl">
           <Scale size={30} className="mx-auto text-gray-300" />
@@ -653,7 +654,7 @@ export default function Jurisprudence() {
             return (
               <article
                 key={item.id}
-                className={`border rounded-xl p-4 space-y-2.5 transition-colors ${
+                className={`pro-card-hover border rounded-xl p-4 space-y-2.5 ${
                   item.isRead
                     ? 'bg-emerald-50/30 border-emerald-200'
                     : isDizerODireito
