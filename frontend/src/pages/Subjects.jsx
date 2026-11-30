@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Pencil,
@@ -9,9 +9,19 @@ import {
   BookOpen,
   Clock,
   FileText,
+  Upload,
+  Download,
+  Video,
+  RefreshCw,
+  FileCheck2,
+  GraduationCap,
+  StickyNote,
+  Layers,
+  CheckCircle2,
+  AlertCircle,
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
-import { formatDuration } from '../utils/formatters';
+import { formatDuration, formatTimeHHMM } from '../utils/formatters';
 
 const COLOR_PALETTE = [
   '#5252D4',
@@ -26,6 +36,24 @@ const COLOR_PALETTE = [
   '#475569',
 ];
 
+const STUDY_TYPE_META = {
+  VIDEO: { icon: Video, label: 'Videoaula', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  LEITURA: { icon: BookOpen, label: 'Leitura / PDF', badge: 'bg-sky-50 text-sky-700 border-sky-200' },
+  QUESTOES: { icon: FileCheck2, label: 'Questões', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  REVISAO: { icon: RefreshCw, label: 'Revisão', badge: 'bg-amber-50 text-amber-700 border-amber-200' },
+  RESUMO: { icon: FileText, label: 'Resumo', badge: 'bg-purple-50 text-purple-700 border-purple-200' },
+  AULA: { icon: GraduationCap, label: 'Aula', badge: 'bg-rose-50 text-rose-700 border-rose-200' },
+};
+
+function formatDateBR(iso) {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  const d = String(dt.getDate()).padStart(2, '0');
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const y = dt.getFullYear();
+  return `${d}/${m}/${y}`;
+}
+
 export default function Subjects() {
   const {
     subjects,
@@ -36,9 +64,16 @@ export default function Subjects() {
     deleteSubject,
     addContent,
     deleteContent,
+    openActivityModal,
+    deleteActivity,
+    importHistoryXlsx,
+    exportHistoryXlsx,
   } = useStudy();
 
+  const fileInputRef = useRef(null);
+
   const [expandedId, setExpandedId] = useState(null);
+  const [innerTabBySubject, setInnerTabBySubject] = useState({});
   const [showNewForm, setShowNewForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState(COLOR_PALETTE[0]);
@@ -50,13 +85,96 @@ export default function Subjects() {
 
   const [newContentTitle, setNewContentTitle] = useState('');
 
-  const timeBySubject = useMemo(() => {
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [importFeedback, setImportFeedback] = useState(null);
+
+  // Agrupa atividades, tempo, formas de estudo e anotações por matéria
+  const statsBySubject = useMemo(() => {
     const map = {};
     activities.forEach((act) => {
-      map[act.subjectId] = (map[act.subjectId] || 0) + (act.durationSeconds || 0);
+      if (!map[act.subjectId]) {
+        map[act.subjectId] = {
+          totalSeconds: 0,
+          activities: [],
+          notesCount: 0,
+          typesMap: {},
+        };
+      }
+      const entry = map[act.subjectId];
+      entry.totalSeconds += act.durationSeconds || 0;
+      entry.activities.push(act);
+      if (act.notes && act.notes.trim()) entry.notesCount += 1;
+
+      const t = act.studyType || 'VIDEO';
+      if (!entry.typesMap[t]) {
+        entry.typesMap[t] = { count: 0, seconds: 0 };
+      }
+      entry.typesMap[t].count += 1;
+      entry.typesMap[t].seconds += act.durationSeconds || 0;
     });
+
+    Object.values(map).forEach((entry) => {
+      entry.activities.sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt));
+    });
+
     return map;
   }, [activities]);
+
+  const handleImportFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+      setImportFeedback({
+        type: 'error',
+        text: 'Formato inválido. Selecione apenas arquivos no formato .xlsx.',
+      });
+      return;
+    }
+
+    setImporting(true);
+    setImportFeedback(null);
+    try {
+      const result = await importHistoryXlsx(file);
+      const parts = [];
+      if (result.createdSubjects > 0) parts.push(`${result.createdSubjects} matéria(s) nova(s)`);
+      if (result.createdContents > 0) parts.push(`${result.createdContents} conteúdo(s)`);
+      parts.push(`${result.importedActivities} registro(s) de estudo/formas de estudo`);
+      if (result.importedNotes > 0) parts.push(`${result.importedNotes} anotação(ões)`);
+
+      const dupMsg =
+        result.skippedDuplicates > 0
+          ? ` (${result.skippedDuplicates} duplicado(s) ignorado(s)).`
+          : '.';
+
+      setImportFeedback({
+        type: 'success',
+        text: `Importação concluída: ${parts.join(', ')}${dupMsg}`,
+      });
+    } catch (err) {
+      const msg =
+        err.response?.data?.error ||
+        err.message ||
+        'Não foi possível importar o arquivo .xlsx.';
+      setImportFeedback({ type: 'error', text: msg });
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleExportClick = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await exportHistoryXlsx({});
+    } catch (err) {
+      alert(err.response?.data?.error || 'Erro ao exportar o histórico em .xlsx.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const handleCreateSubject = async (e) => {
     e.preventDefault();
@@ -125,22 +243,83 @@ export default function Subjects() {
 
   return (
     <div className="bg-white rounded border border-gray-200 shadow-sm p-6 space-y-6">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        onChange={handleImportFileChange}
+        className="hidden"
+      />
+
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-4">
         <div>
-          <h2 className="text-2xl font-light text-gray-700">Matérias e Conteúdos</h2>
+          <h2 className="text-2xl font-light text-gray-700">Matérias, Conteúdos e Anotações</h2>
           <p className="text-xs text-gray-400 mt-0.5">
-            Organize suas disciplinas e cadastre os tópicos do edital para detalhar seus estudos.
+            Organize disciplinas, conteúdos do edital, formas de estudo e anotações — ou importe seu histórico em .xlsx.
           </p>
         </div>
 
-        <button
-          onClick={() => setShowNewForm((v) => !v)}
-          className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-medium px-4 py-2 rounded-full flex items-center gap-1.5 shadow-sm"
-        >
-          <Plus size={14} className={`transition-transform duration-200 ${showNewForm ? 'rotate-45' : ''}`} />
-          Nova Matéria
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={importing}
+            onClick={() => fileInputRef.current?.click()}
+            className="bg-white hover:bg-indigo-50 border border-indigo-200 text-[#5252D4] disabled:opacity-60 text-xs font-semibold px-3.5 py-2 rounded-full flex items-center gap-1.5"
+            title="Importar histórico de estudos (somente arquivos .xlsx)"
+          >
+            <Upload size={13} />
+            {importing ? 'Importando...' : 'Importar Histórico (.xlsx)'}
+          </button>
+
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={handleExportClick}
+            className="bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 disabled:opacity-60 text-xs font-medium px-3.5 py-2 rounded-full flex items-center gap-1.5"
+            title="Exportar histórico completo para planilha Excel (.xlsx)"
+          >
+            <Download size={13} />
+            {exporting ? 'Exportando...' : 'Exportar (.xlsx)'}
+          </button>
+
+          <button
+            onClick={() => setShowNewForm((v) => !v)}
+            className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-medium px-4 py-2 rounded-full flex items-center gap-1.5 shadow-sm"
+          >
+            <Plus
+              size={14}
+              className={`transition-transform duration-200 ${showNewForm ? 'rotate-45' : ''}`}
+            />
+            Nova Matéria
+          </button>
+        </div>
       </div>
+
+      {importFeedback && (
+        <div
+          className={`slide-down-in flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs ${
+            importFeedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {importFeedback.type === 'success' ? (
+              <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
+            ) : (
+              <AlertCircle size={15} className="shrink-0 text-rose-600" />
+            )}
+            <span className="font-medium">{importFeedback.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setImportFeedback(null)}
+            className="opacity-70 hover:opacity-100 p-0.5"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {showNewForm && (
         <form
@@ -201,16 +380,23 @@ export default function Subjects() {
           <BookOpen size={32} className="mx-auto text-gray-300" />
           <p className="text-sm text-gray-500">Nenhuma matéria cadastrada ainda.</p>
           <p className="text-xs text-gray-400">
-            Clique em <strong>Nova Matéria</strong> acima para começar.
+            Clique em <strong>Nova Matéria</strong> ou em <strong>Importar Histórico (.xlsx)</strong> acima para começar.
           </p>
         </div>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {subjects.map((sub) => {
             const isExpanded = expandedId === sub.id;
             const isEditing = editingId === sub.id;
             const contentsCount = sub.contents?.length || 0;
-            const totalSeconds = timeBySubject[sub.id] || 0;
+            const subStats = statsBySubject[sub.id] || {
+              totalSeconds: 0,
+              activities: [],
+              notesCount: 0,
+              typesMap: {},
+            };
+            const studyFormsEntries = Object.entries(subStats.typesMap);
+            const activeInnerTab = innerTabBySubject[sub.id] || 'anotacoes';
 
             return (
               <div
@@ -281,14 +467,24 @@ export default function Subjects() {
                         <span className="text-sm font-semibold text-gray-700">{sub.name}</span>
                       </button>
 
-                      <div className="flex items-center gap-4 text-xs text-gray-500">
+                      <div className="flex flex-wrap items-center gap-3.5 text-xs text-gray-500">
                         <span className="flex items-center gap-1" title="Conteúdos cadastrados">
                           <FileText size={13} className="text-gray-400" />
                           {contentsCount} {contentsCount === 1 ? 'conteúdo' : 'conteúdos'}
                         </span>
+
+                        <span
+                          className="flex items-center gap-1"
+                          title="Anotações e registros de estudo"
+                        >
+                          <StickyNote size={13} className="text-gray-400" />
+                          {subStats.notesCount}{' '}
+                          {subStats.notesCount === 1 ? 'anotação' : 'anotações'}
+                        </span>
+
                         <span className="flex items-center gap-1" title="Tempo total estudado">
                           <Clock size={13} className="text-gray-400" />
-                          {formatDuration(totalSeconds)}
+                          {formatDuration(subStats.totalSeconds)}
                         </span>
 
                         <div className="flex items-center gap-1 pl-2 border-l border-gray-100">
@@ -313,49 +509,195 @@ export default function Subjects() {
                 </div>
 
                 {isExpanded && (
-                  <div className="slide-down-in bg-gray-50/70 border-t border-gray-100 px-6 py-4 space-y-3">
-                    <form
-                      onSubmit={(e) => handleAddContent(e, sub.id)}
-                      className="flex flex-wrap items-center gap-2"
-                    >
-                      <input
-                        type="text"
-                        placeholder={`Adicionar conteúdo em ${sub.name}...`}
-                        value={newContentTitle}
-                        onChange={(e) => setNewContentTitle(e.target.value)}
-                        className="flex-1 min-w-[200px] border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white"
-                      />
+                  <div className="slide-down-in bg-gray-50/70 border-t border-gray-100 px-5 py-4 space-y-4">
+                    {/* Resumo das Formas de Estudo presentes nesta matéria */}
+                    {studyFormsEntries.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-gray-500 mr-1 flex items-center gap-1">
+                          <Layers size={12} />
+                          Formas de estudo:
+                        </span>
+                        {studyFormsEntries.map(([typeKey, info]) => {
+                          const meta = STUDY_TYPE_META[typeKey] || STUDY_TYPE_META.VIDEO;
+                          const TypeIcon = meta.icon;
+                          return (
+                            <span
+                              key={typeKey}
+                              className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${meta.badge}`}
+                            >
+                              <TypeIcon size={11} />
+                              {meta.label}: {info.count}x ({formatDuration(info.seconds)})
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Alternância interna: Anotações & Formas de Estudo | Conteúdos do Edital */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 pb-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInnerTabBySubject((prev) => ({ ...prev, [sub.id]: 'anotacoes' }))
+                          }
+                          className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 ${
+                            activeInnerTab === 'anotacoes'
+                              ? 'bg-[#5252D4] text-white'
+                              : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'
+                          }`}
+                        >
+                          <StickyNote size={12} />
+                          Anotações e Formas de Estudo ({subStats.activities.length})
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInnerTabBySubject((prev) => ({ ...prev, [sub.id]: 'conteudos' }))
+                          }
+                          className={`px-3 py-1 rounded-full text-xs font-semibold flex items-center gap-1.5 ${
+                            activeInnerTab === 'conteudos'
+                              ? 'bg-[#5252D4] text-white'
+                              : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'
+                          }`}
+                        >
+                          <FileText size={12} />
+                          Conteúdos do Edital ({contentsCount})
+                        </button>
+                      </div>
+
                       <button
-                        type="submit"
-                        className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-medium px-3.5 py-1.5 rounded-full flex items-center gap-1"
+                        type="button"
+                        onClick={() => openActivityModal(null, { subjectId: sub.id })}
+                        className="text-xs font-semibold text-[#5252D4] hover:underline flex items-center gap-1"
                       >
                         <Plus size={13} />
-                        Adicionar conteúdo
+                        Novo registro / anotação
                       </button>
-                    </form>
+                    </div>
 
-                    {contentsCount === 0 ? (
-                      <p className="text-xs text-gray-400 italic py-1">
-                        Nenhum conteúdo cadastrado nesta matéria ainda.
-                      </p>
+                    {activeInnerTab === 'anotacoes' ? (
+                      subStats.activities.length === 0 ? (
+                        <p className="text-xs text-gray-400 italic py-2">
+                          Nenhum registro, forma de estudo ou anotação para {sub.name} ainda.
+                        </p>
+                      ) : (
+                        <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                          {subStats.activities.map((act) => {
+                            const meta =
+                              STUDY_TYPE_META[act.studyType] || STUDY_TYPE_META.VIDEO;
+                            const TypeIcon = meta.icon;
+                            return (
+                              <div
+                                key={act.id}
+                                onClick={() => openActivityModal(act)}
+                                className="activity-card-anim group bg-white border border-gray-200 rounded-lg px-3.5 py-2.5 cursor-pointer hover:border-indigo-300"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span
+                                      className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${meta.badge}`}
+                                    >
+                                      <TypeIcon size={11} />
+                                      {meta.label}
+                                    </span>
+
+                                    {act.content?.title && (
+                                      <span className="text-xs font-semibold text-gray-700">
+                                        {act.content.title}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center gap-2.5 text-[11px] text-gray-500">
+                                    {act.exercisesTotal > 0 && (
+                                      <span className="text-emerald-700 bg-emerald-50 font-semibold px-2 py-0.5 rounded-full">
+                                        {act.exercisesCorrect}/{act.exercisesTotal} acertos
+                                      </span>
+                                    )}
+                                    <span>
+                                      {formatDateBR(act.startedAt)} • {formatTimeHHMM(act.startedAt)}
+                                    </span>
+                                    <span className="font-semibold text-gray-700">
+                                      {formatDuration(act.durationSeconds)}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (window.confirm('Deseja excluir este registro?')) {
+                                          deleteActivity(act.id);
+                                        }
+                                      }}
+                                      className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#CC2947] p-0.5"
+                                      title="Excluir registro"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {act.notes ? (
+                                  <p className="text-xs text-gray-600 italic mt-1.5 leading-relaxed whitespace-pre-line">
+                                    {act.notes}
+                                  </p>
+                                ) : (
+                                  <p className="text-[11px] text-gray-400 italic mt-1">
+                                    Sem anotações registradas.
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )
                     ) : (
-                      <ul className="divide-y divide-gray-200/70 bg-white border border-gray-200 rounded-lg overflow-hidden">
-                        {sub.contents.map((content) => (
-                          <li
-                            key={content.id}
-                            className="activity-card-anim flex items-center justify-between px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"
+                      <div className="space-y-3">
+                        <form
+                          onSubmit={(e) => handleAddContent(e, sub.id)}
+                          className="flex flex-wrap items-center gap-2"
+                        >
+                          <input
+                            type="text"
+                            placeholder={`Adicionar conteúdo em ${sub.name}...`}
+                            value={newContentTitle}
+                            onChange={(e) => setNewContentTitle(e.target.value)}
+                            className="flex-1 min-w-[200px] border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white"
+                          />
+                          <button
+                            type="submit"
+                            className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-medium px-3.5 py-1.5 rounded-full flex items-center gap-1"
                           >
-                            <span>{content.title}</span>
-                            <button
-                              onClick={() => handleDeleteContent(sub.id, content.id)}
-                              className="text-gray-400 hover:text-[#CC2947] p-1"
-                              title="Excluir conteúdo"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
+                            <Plus size={13} />
+                            Adicionar conteúdo
+                          </button>
+                        </form>
+
+                        {contentsCount === 0 ? (
+                          <p className="text-xs text-gray-400 italic py-1">
+                            Nenhum conteúdo cadastrado nesta matéria ainda.
+                          </p>
+                        ) : (
+                          <ul className="divide-y divide-gray-200/70 bg-white border border-gray-200 rounded-lg overflow-hidden">
+                            {sub.contents.map((content) => (
+                              <li
+                                key={content.id}
+                                className="activity-card-anim flex items-center justify-between px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"
+                              >
+                                <span>{content.title}</span>
+                                <button
+                                  onClick={() => handleDeleteContent(sub.id, content.id)}
+                                  className="text-gray-400 hover:text-[#CC2947] p-1"
+                                  title="Excluir conteúdo"
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}

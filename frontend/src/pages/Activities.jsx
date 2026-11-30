@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Download,
+  Upload,
   Search,
   Clock,
   Timer,
@@ -16,13 +17,16 @@ import {
   ChevronRight,
   RotateCcw,
   Calendar as CalendarIcon,
+  CheckCircle2,
+  AlertCircle,
+  X,
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { formatDuration, formatTimeHHMM } from '../utils/formatters';
 
 const STUDY_TYPE_META = {
-  VIDEO: { icon: Video, label: 'Vídeo' },
-  LEITURA: { icon: BookOpen, label: 'Leitura' },
+  VIDEO: { icon: Video, label: 'Videoaula' },
+  LEITURA: { icon: BookOpen, label: 'Leitura / PDF' },
   REVISAO: { icon: RefreshCw, label: 'Revisão' },
   QUESTOES: { icon: FileCheck2, label: 'Questões' },
   RESUMO: { icon: FileText, label: 'Resumo' },
@@ -60,20 +64,25 @@ function formatDateBR(dateKey) {
   return `${d}/${m}/${y}`;
 }
 
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 export default function Activities() {
-  const { subjects = [], activities = [], loading, openActivityModal, deleteActivity } = useStudy();
+  const {
+    subjects = [],
+    activities = [],
+    loading,
+    openActivityModal,
+    deleteActivity,
+    importHistoryXlsx,
+    exportHistoryXlsx,
+  } = useStudy();
+
+  const fileInputRef = useRef(null);
 
   const [subTab, setSubTab] = useState('historico'); // 'calendario' | 'historico'
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [importFeedback, setImportFeedback] = useState(null);
 
-  // Filtros do Histórico (inputs e filtros aplicados)
+  // Filtros do Histórico
   const [subjectInput, setSubjectInput] = useState('');
   const [contentInput, setContentInput] = useState('');
   const [startDateInput, setStartDateInput] = useState('');
@@ -95,7 +104,6 @@ export default function Activities() {
     getLocalDateKey(new Date().toISOString())
   );
 
-  // Opções de conteúdo baseadas na matéria selecionada no filtro
   const availableContents = useMemo(() => {
     if (subjectInput) {
       const found = subjects.find((s) => s.id === subjectInput);
@@ -164,7 +172,6 @@ export default function Activities() {
       appliedFilters.endDate
   );
 
-  // Atividades filtradas
   const filteredActivities = useMemo(() => {
     return activities
       .filter((act) => {
@@ -186,7 +193,6 @@ export default function Activities() {
       .sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt));
   }, [activities, appliedFilters]);
 
-  // Agrupamento por data (DD/MM/YYYY) para a linha do tempo do Histórico
   const groupedDays = useMemo(() => {
     const groupsMap = new Map();
 
@@ -208,72 +214,66 @@ export default function Activities() {
     return Array.from(groupsMap.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
   }, [filteredActivities]);
 
-  // Exportação para Excel (.xls compatível com Excel e LibreOffice Calc)
-  const handleExportExcel = () => {
+  // Exportação real em .xlsx via backend
+  const handleExportExcel = async () => {
     if (filteredActivities.length === 0) {
       alert('Não há atividades no período/filtro selecionado para exportar.');
       return;
     }
+    if (exporting) return;
 
-    const rowsHtml = filteredActivities
-      .map((act) => {
-        const typeLabel = STUDY_TYPE_META[act.studyType]?.label || act.studyType || '';
-        return `
-          <tr>
-            <td>${escapeHtml(formatDateBR(getLocalDateKey(act.startedAt)))}</td>
-            <td>${escapeHtml(formatTimeHHMM(act.startedAt))}</td>
-            <td>${escapeHtml(act.subject?.name || '')}</td>
-            <td>${escapeHtml(act.content?.title || '')}</td>
-            <td>${escapeHtml(formatDuration(act.durationSeconds || 0))}</td>
-            <td>${Number(act.durationSeconds || 0)}</td>
-            <td>${escapeHtml(typeLabel)}</td>
-            <td>${Number(act.exercisesTotal || 0)}</td>
-            <td>${Number(act.exercisesCorrect || 0)}</td>
-            <td>${escapeHtml(act.notes || '')}</td>
-          </tr>
-        `;
-      })
-      .join('');
+    setExporting(true);
+    try {
+      await exportHistoryXlsx(appliedFilters);
+    } catch (err) {
+      alert(err.response?.data?.error || 'Erro ao exportar o histórico em .xlsx.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
-    const htmlTable = `
-      <html xmlns:o="urn:schemas-microsoft-com:office:office"
-            xmlns:x="urn:schemas-microsoft-com:office:excel"
-            xmlns="http://www.w3.org/TR/REC-html40">
-      <head><meta charset="UTF-8" /></head>
-      <body>
-        <table border="1">
-          <thead>
-            <tr style="background-color:#5252D4;color:#ffffff;font-weight:bold;">
-              <th>Data</th>
-              <th>Horário Início</th>
-              <th>Matéria</th>
-              <th>Conteúdo</th>
-              <th>Duração</th>
-              <th>Duração (segundos)</th>
-              <th>Tipo de Estudo</th>
-              <th>Questões Feitas</th>
-              <th>Acertos</th>
-              <th>Anotações</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-      </body>
-      </html>
-    `;
+  // Importação exclusiva de arquivos .xlsx
+  const handleImportFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
 
-    const blob = new Blob(['﻿' + htmlTable], {
-      type: 'application/vnd.ms-excel;charset=utf-8;',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    const todayStr = getLocalDateKey(new Date().toISOString());
-    link.href = url;
-    link.download = `historico-estudos-${todayStr}.xls`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+      setImportFeedback({
+        type: 'error',
+        text: 'Formato inválido. Selecione apenas arquivos no formato .xlsx.',
+      });
+      return;
+    }
+
+    setImporting(true);
+    setImportFeedback(null);
+    try {
+      const result = await importHistoryXlsx(file);
+      const parts = [];
+      if (result.createdSubjects > 0) parts.push(`${result.createdSubjects} matéria(s) adicionada(s)`);
+      if (result.createdContents > 0) parts.push(`${result.createdContents} conteúdo(s)`);
+      parts.push(`${result.importedActivities} registro(s) importado(s)`);
+      if (result.importedNotes > 0) parts.push(`${result.importedNotes} anotação(ões)`);
+
+      const dupMsg =
+        result.skippedDuplicates > 0
+          ? ` (${result.skippedDuplicates} duplicado(s) ignorado(s)).`
+          : '.';
+
+      setImportFeedback({
+        type: 'success',
+        text: `Histórico importado para Matérias e Atividades: ${parts.join(', ')}${dupMsg}`,
+      });
+    } catch (err) {
+      const msg =
+        err.response?.data?.error ||
+        err.message ||
+        'Não foi possível importar o arquivo .xlsx.';
+      setImportFeedback({ type: 'error', text: msg });
+    } finally {
+      setImporting(false);
+    }
   };
 
   // Dados auxiliares da aba Calendário
@@ -326,6 +326,14 @@ export default function Activities() {
 
   return (
     <div className="space-y-0">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        onChange={handleImportFileChange}
+        className="hidden"
+      />
+
       {/* Abas superiores estilo pasta: CALENDÁRIO | HISTÓRICO */}
       <div className="flex items-end gap-1">
         <button
@@ -360,15 +368,54 @@ export default function Activities() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-2xl font-light text-gray-700 tracking-tight">Histórico</h2>
 
-              <button
-                type="button"
-                onClick={() => openActivityModal()}
-                className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-medium px-4 py-2 rounded-full flex items-center gap-1.5 shadow-sm"
-              >
-                <Plus size={14} />
-                Nova Atividade
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={importing}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="bg-white hover:bg-indigo-50 border border-indigo-200 text-[#5252D4] disabled:opacity-60 text-xs font-semibold px-4 py-2 rounded-full flex items-center gap-1.5"
+                  title="Importar histórico de estudos (somente .xlsx)"
+                >
+                  <Upload size={13} />
+                  {importing ? 'Importando...' : 'Importar Histórico (.xlsx)'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openActivityModal()}
+                  className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-medium px-4 py-2 rounded-full flex items-center gap-1.5 shadow-sm"
+                >
+                  <Plus size={14} />
+                  Nova Atividade
+                </button>
+              </div>
             </div>
+
+            {importFeedback && (
+              <div
+                className={`slide-down-in flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-xs ${
+                  importFeedback.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  {importFeedback.type === 'success' ? (
+                    <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
+                  ) : (
+                    <AlertCircle size={15} className="shrink-0 text-rose-600" />
+                  )}
+                  <span className="font-medium">{importFeedback.text}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setImportFeedback(null)}
+                  className="opacity-70 hover:opacity-100 p-0.5"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
 
             {/* Corpo em 2 colunas: Filtros à esquerda | Linha do tempo à direita */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -451,11 +498,12 @@ export default function Activities() {
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
                       type="button"
+                      disabled={exporting}
                       onClick={handleExportExcel}
-                      className="bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 text-xs font-medium px-3 py-1.5 rounded-full flex items-center gap-1.5"
+                      className="bg-white hover:bg-gray-50 border border-gray-300 text-gray-700 disabled:opacity-60 text-xs font-medium px-3 py-1.5 rounded-full flex items-center gap-1.5"
                     >
                       <Download size={13} />
-                      Exportar Excel
+                      {exporting ? 'Exportando...' : 'Exportar Excel (.xlsx)'}
                     </button>
 
                     <button
@@ -492,13 +540,12 @@ export default function Activities() {
                       Nenhuma atividade encontrada para os filtros selecionados.
                     </p>
                     <p className="text-xs text-gray-400">
-                      Clique em <strong>+ Nova Atividade</strong> ou limpe os filtros para ver todo o seu histórico.
+                      Clique em <strong>+ Nova Atividade</strong>, importe uma planilha <strong>.xlsx</strong> ou limpe os filtros.
                     </p>
                   </div>
                 ) : (
                   groupedDays.map((group) => (
                     <div key={group.dateKey} className="space-y-3">
-                      {/* Cabeçalho do Dia: Data + Badge de Total de Horas */}
                       <div>
                         <div className="flex items-center gap-3">
                           <h3 className="text-2xl font-light text-gray-700 tracking-tight">
@@ -513,7 +560,6 @@ export default function Activities() {
                         </p>
                       </div>
 
-                      {/* Lista de Atividades do Dia */}
                       <div className="divide-y divide-gray-200 border-b border-gray-200">
                         {group.items.map((act) => {
                           const typeMeta =
@@ -565,7 +611,7 @@ export default function Activities() {
                                     {formatDuration(act.durationSeconds)}
                                   </span>
 
-                                  <span title={`Tipo: ${typeMeta.label}`}>
+                                  <span title={`Forma de estudo: ${typeMeta.label}`}>
                                     <TypeIcon size={14} className="text-gray-500" />
                                   </span>
 
@@ -668,7 +714,6 @@ export default function Activities() {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {/* Grade Mensal */}
               <div className="lg:col-span-8 border border-gray-200 rounded-xl overflow-hidden">
                 <div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200">
                   {WEEKDAYS.map((w) => (
@@ -709,9 +754,7 @@ export default function Activities() {
                         <div className="flex items-center justify-between w-full">
                           <span
                             className={`text-xs font-semibold w-6 h-6 rounded-full flex items-center justify-center ${
-                              isToday
-                                ? 'bg-[#5252D4] text-white'
-                                : 'text-gray-700'
+                              isToday ? 'bg-[#5252D4] text-white' : 'text-gray-700'
                             }`}
                           >
                             {cell.day}
@@ -748,7 +791,6 @@ export default function Activities() {
                 </div>
               </div>
 
-              {/* Detalhes do Dia Selecionado */}
               <div className="lg:col-span-4 bg-gray-50/70 border border-gray-200 rounded-xl p-4 space-y-3">
                 <div className="flex items-center justify-between border-b border-gray-200 pb-3">
                   <div className="flex items-center gap-2">

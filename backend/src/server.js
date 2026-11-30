@@ -12,6 +12,7 @@ import activitiesRouter from './routes/activities.js';
 import reviewsRouter from './routes/reviews.js';
 import studyPlanRouter from './routes/studyPlan.js';
 import studyCycleRouter from './routes/studyCycle.js';
+import historyRouter from './routes/history.js';
 
 if (!process.env.DATABASE_URL) {
   dotenv.config();
@@ -22,7 +23,7 @@ export const prisma = new PrismaClient();
 
 app.use(helmet({ crossOriginResourcePolicy: false }));
 app.use(cors());
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 async function initDatabaseSchema() {
   const pragmas = [
@@ -164,6 +165,7 @@ app.use('/api/activities', directAccessMiddleware, activitiesRouter);
 app.use('/api/reviews', directAccessMiddleware, reviewsRouter);
 app.use('/api/study-plan', directAccessMiddleware, studyPlanRouter);
 app.use('/api/study-cycle', directAccessMiddleware, studyCycleRouter);
+app.use('/api/history', directAccessMiddleware, historyRouter);
 
 let httpServer = null;
 
@@ -192,7 +194,6 @@ export async function startServer({ port = Number(process.env.PORT) || 3333 } = 
     console.log(`🚀 Aprovado Backend ativo em http://127.0.0.1:${result.port}`);
     return result;
   } catch (err) {
-    // Se a porta 3333 estiver ocupada por outro programa no Windows, usa automaticamente uma porta livre
     if (err?.code === 'EADDRINUSE' && port !== 0) {
       const result = await listenOnPort(0);
       httpServer = result.server;

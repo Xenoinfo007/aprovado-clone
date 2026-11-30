@@ -3,6 +3,15 @@ import { api } from '../services/api';
 
 const StudyContext = createContext();
 
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Não foi possível ler o arquivo selecionado.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export function StudyProvider({ children }) {
   const [subjects, setSubjects] = useState([]);
   const [activities, setActivities] = useState([]);
@@ -96,6 +105,53 @@ export function StudyProvider({ children }) {
     );
   }, []);
 
+  const importHistoryXlsx = useCallback(
+    async (file) => {
+      if (!file) throw new Error('Nenhum arquivo selecionado.');
+      if (!file.name.toLowerCase().endsWith('.xlsx')) {
+        throw new Error('Formato inválido. Selecione apenas arquivos no formato .xlsx.');
+      }
+
+      const fileBase64 = await fileToBase64(file);
+      const { data } = await api.post('/history/import', {
+        filename: file.name,
+        fileBase64,
+      });
+      await fetchAll();
+      return data;
+    },
+    [fetchAll]
+  );
+
+  const exportHistoryXlsx = useCallback(async (filters = {}) => {
+    const params = {};
+    if (filters.subjectId) params.subjectId = filters.subjectId;
+    if (filters.contentId) params.contentId = filters.contentId;
+    if (filters.startDate) params.startDate = filters.startDate;
+    if (filters.endDate) params.endDate = filters.endDate;
+
+    const response = await api.get('/history/export', {
+      params,
+      responseType: 'blob',
+    });
+
+    const blob = new Blob([response.data], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const now = new Date();
+    const dateTag = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')}`;
+    link.href = url;
+    link.download = `historico-estudos-${dateTag}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }, []);
+
   const value = useMemo(
     () => ({
       subjects,
@@ -112,6 +168,8 @@ export function StudyProvider({ children }) {
       deleteSubject,
       addContent,
       deleteContent,
+      importHistoryXlsx,
+      exportHistoryXlsx,
       refreshData: fetchAll,
     }),
     [
@@ -128,6 +186,8 @@ export function StudyProvider({ children }) {
       deleteSubject,
       addContent,
       deleteContent,
+      importHistoryXlsx,
+      exportHistoryXlsx,
       fetchAll,
     ]
   );
