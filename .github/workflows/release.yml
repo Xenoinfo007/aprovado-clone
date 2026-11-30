@@ -47,13 +47,18 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: npx electron-builder --win --publish never
 
+      - name: Generate latest.yml for Windows auto-updater
+        shell: pwsh
+        run: |
+          node -e "const fs=require('fs'), path=require('path'), crypto=require('crypto'); const pkg=JSON.parse(fs.readFileSync('package.json','utf8')); const distDir='dist'; const exe=fs.readdirSync(distDir).find(f=>f.endsWith('.exe')); if(!exe) throw new Error('Instalador .exe não encontrado em dist/'); const fullPath=path.join(distDir, exe); const buf=fs.readFileSync(fullPath); const sha512=crypto.createHash('sha512').update(buf).digest('base64'); const size=buf.length; const releaseDate=new Date().toISOString(); const yml=['version: '+pkg.version,'files:','  - url: '+exe,'    sha512: '+sha512,'    size: '+size,'path: '+exe,'sha512: '+sha512,'releaseDate: \''+releaseDate+'\''].join('\n')+'\n'; fs.writeFileSync(path.join(distDir,'latest.yml'), yml, 'utf8'); console.log('Generated dist/latest.yml:\n'+yml);"
+
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-dist
+          if-no-files-found: error
           path: |
             dist/*.exe
-            dist/*.exe.blockmap
             dist/latest.yml
 
   build-linux:
@@ -91,10 +96,15 @@ jobs:
       - name: Build Linux AppImage
         run: npx electron-builder --linux --publish never
 
+      - name: Generate latest-linux.yml for Linux auto-updater
+        run: |
+          node -e "const fs=require('fs'), path=require('path'), crypto=require('crypto'); const pkg=JSON.parse(fs.readFileSync('package.json','utf8')); const distDir='dist'; const appImage=fs.readdirSync(distDir).find(f=>f.endsWith('.AppImage')); if(!appImage) throw new Error('Arquivo .AppImage não encontrado em dist/'); const fullPath=path.join(distDir, appImage); const buf=fs.readFileSync(fullPath); const sha512=crypto.createHash('sha512').update(buf).digest('base64'); const size=buf.length; const releaseDate=new Date().toISOString(); const yml=['version: '+pkg.version,'files:','  - url: '+appImage,'    sha512: '+sha512,'    size: '+size,'path: '+appImage,'sha512: '+sha512,'releaseDate: \''+releaseDate+'\''].join('\n')+'\n'; fs.writeFileSync(path.join(distDir,'latest-linux.yml'), yml, 'utf8'); console.log('Generated dist/latest-linux.yml:\n'+yml);"
+
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
           name: linux-dist
+          if-no-files-found: error
           path: |
             dist/*.AppImage
             dist/latest-linux.yml
@@ -108,6 +118,12 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
+
+      - name: Verify update metadata files exist
+        run: |
+          ls -la release-assets
+          test -f release-assets/latest.yml
+          test -f release-assets/latest-linux.yml
 
       - name: Publish combined GitHub Release
         uses: softprops/action-gh-release@v2

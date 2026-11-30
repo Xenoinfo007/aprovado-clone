@@ -1,6 +1,6 @@
 {
   "name": "aprovado-desktop",
-  "version": "2.6.0",
+  "version": "2.6.1",
   "description": "Gerenciador de estudos desktop com banco local e atualizações automáticas",
   "author": "Xenoinfo007",
   "main": "electron/main.cjs",
@@ -66,7 +66,9 @@
     ],
     "win": {
       "target": "nsis",
-      "signAndEditExecutable": false
+      "artifactName": "Aprovado-Setup-${version}.${ext}",
+      "signAndEditExecutable": false,
+      "verifyUpdateCodeSignature": false
     },
     "nsis": {
       "oneClick": true,
@@ -76,6 +78,7 @@
     },
     "linux": {
       "target": "AppImage",
+      "artifactName": "Aprovado-${version}.${ext}",
       "category": "Utility"
     }
   }

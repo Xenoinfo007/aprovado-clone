@@ -5,12 +5,16 @@ const http = require('http');
 const { pathToFileURL } = require('url');
 const { autoUpdater } = require('electron-updater');
 
+const GITHUB_OWNER = 'Xenoinfo007';
+const GITHUB_REPO = 'aprovado-clone';
+const RELEASES_PAGE_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+
 let mainWindow;
 let backendModule = null;
 let activeApiUrl = 'http://127.0.0.1:3333/api';
 let updateCheckInterval = null;
+let isManualUpdateCheck = false;
 
-// Evita abrir duas instâncias simultâneas disputando a mesma porta/banco
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
   app.quit();
@@ -25,7 +29,10 @@ if (!gotTheLock) {
 
 function sendUpdateStatus(payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('updater:status', payload);
+    mainWindow.webContents.send('updater:status', {
+      releaseUrl: RELEASES_PAGE_URL,
+      ...payload,
+    });
   }
 }
 
@@ -46,7 +53,6 @@ function isHealthEndpointReady(port = 3333) {
 async function startEmbeddedBackend() {
   const isDev = !app.isPackaged;
 
-  // Em desenvolvimento, reaproveita o backend caso já esteja rodando manualmente
   if (isDev && (await isHealthEndpointReady(3333))) {
     activeApiUrl = 'http://127.0.0.1:3333/api';
     return;
@@ -72,7 +78,6 @@ async function startEmbeddedBackend() {
     }
   }
 
-  // Normaliza barras para compatibilidade total do Prisma SQLite no Windows e Linux
   const normalizedDbPath = userDbPath.replace(/\\/g, '/');
   process.env.DATABASE_URL = `file:${normalizedDbPath}`;
   process.env.PORT = '3333';
@@ -120,29 +125,68 @@ function createWindow() {
   }
 }
 
+function formatUpdaterError(err) {
+  const raw = String(err?.message || err || '');
+  if (/404|Cannot find latest/i.test(raw)) {
+    return 'Metadados de atualização (latest.yml) não encontrados na última Release do GitHub.';
+  }
+  if (/ERR_INTERNET_DISCONNECTED|ENOTFOUND|ETIMEDOUT|ECONNREFUSED|network/i.test(raw)) {
+    return 'Sem conexão com o GitHub para verificar atualizações.';
+  }
+  if (/app-update\.yml/i.test(raw)) {
+    return 'Configuração de atualização ausente nesta instalação.';
+  }
+  if (/sha512|checksum/i.test(raw)) {
+    return 'Falha na verificação de integridade do arquivo baixado.';
+  }
+  const firstLine = raw.split('\n')[0].trim().slice(0, 140);
+  return firstLine || 'Não foi possível verificar atualizações agora.';
+}
+
 function setupAutoUpdater() {
+  // Define o feed explicitamente via código para nunca falhar caso app-update.yml não tenha sido empacotado
+  autoUpdater.setFeedURL({
+    provider: 'github',
+    owner: GITHUB_OWNER,
+    repo: GITHUB_REPO,
+    releaseType: 'release',
+  });
+
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.allowPrerelease = false;
+  autoUpdater.allowDowngrade = false;
 
   autoUpdater.on('checking-for-update', () => {
-    sendUpdateStatus({ state: 'checking', message: 'Verificando atualizações...' });
+    sendUpdateStatus({
+      state: 'checking',
+      manual: isManualUpdateCheck,
+      message: 'Verificando atualizações...',
+    });
   });
 
   autoUpdater.on('update-available', (info) => {
     sendUpdateStatus({
       state: 'available',
+      manual: isManualUpdateCheck,
       version: info.version,
       message: `Nova versão ${info.version} encontrada! Baixando em segundo plano...`,
     });
   });
 
   autoUpdater.on('update-not-available', () => {
-    sendUpdateStatus({ state: 'idle', message: 'Você já está na versão mais recente.' });
+    sendUpdateStatus({
+      state: 'not-available',
+      manual: isManualUpdateCheck,
+      message: `Você já está na versão mais recente (v${app.getVersion()}).`,
+    });
+    isManualUpdateCheck = false;
   });
 
   autoUpdater.on('download-progress', (progress) => {
     sendUpdateStatus({
       state: 'downloading',
+      manual: isManualUpdateCheck,
       percent: Math.round(progress.percent || 0),
       message: `Baixando atualização (${Math.round(progress.percent || 0)}%)...`,
     });
@@ -151,31 +195,36 @@ function setupAutoUpdater() {
   autoUpdater.on('update-downloaded', (info) => {
     sendUpdateStatus({
       state: 'downloaded',
+      manual: isManualUpdateCheck,
       version: info.version,
       message: `Versão ${info.version} pronta para instalar!`,
     });
+    isManualUpdateCheck = false;
   });
 
   autoUpdater.on('error', (err) => {
-    console.error('[autoUpdater]', err?.message || err);
+    console.error('[autoUpdater]', err?.stack || err?.message || err);
     sendUpdateStatus({
       state: 'error',
-      message: 'Não foi possível verificar atualizações agora.',
+      manual: isManualUpdateCheck,
+      message: formatUpdaterError(err),
     });
+    isManualUpdateCheck = false;
   });
 
   if (app.isPackaged) {
     setTimeout(() => {
+      isManualUpdateCheck = false;
       autoUpdater.checkForUpdates().catch(() => {});
     }, 3000);
 
     updateCheckInterval = setInterval(() => {
+      isManualUpdateCheck = false;
       autoUpdater.checkForUpdates().catch(() => {});
     }, 2 * 60 * 60 * 1000);
   }
 }
 
-// Handlers IPC para a interface
 ipcMain.on('app:get-api-url', (event) => {
   event.returnValue = activeApiUrl;
 });
@@ -215,13 +264,25 @@ ipcMain.handle('app:notify', (_event, { title, body }) => {
 
 ipcMain.handle('updater:check', async () => {
   if (!app.isPackaged) {
-    sendUpdateStatus({ state: 'idle', message: 'Modo desenvolvimento (sem auto-update).' });
+    sendUpdateStatus({
+      state: 'not-available',
+      manual: true,
+      message: 'Modo desenvolvimento (sem auto-update).',
+    });
     return { ok: false, reason: 'dev' };
   }
   try {
+    isManualUpdateCheck = true;
     await autoUpdater.checkForUpdates();
     return { ok: true };
   } catch (err) {
+    console.error('[updater:check]', err?.message || err);
+    sendUpdateStatus({
+      state: 'error',
+      manual: true,
+      message: formatUpdaterError(err),
+    });
+    isManualUpdateCheck = false;
     return { ok: false, error: err?.message };
   }
 });

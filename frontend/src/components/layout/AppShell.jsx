@@ -1,5 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { DownloadCloud, RefreshCw, RotateCw, CheckCircle2, HelpCircle } from 'lucide-react';
+import {
+  DownloadCloud,
+  RefreshCw,
+  RotateCw,
+  CheckCircle2,
+  HelpCircle,
+  AlertCircle,
+  ExternalLink,
+  X,
+} from 'lucide-react';
 import { api } from '../../services/api';
 import StudyTimerBar from './StudyTimerBar';
 
@@ -17,7 +26,14 @@ const NAV_ITEMS = [
 export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, children }) {
   const [pendingReviews, setPendingReviews] = useState(0);
   const [appVersion, setAppVersion] = useState('');
-  const [updateStatus, setUpdateStatus] = useState({ state: 'idle', percent: 0, message: '' });
+  const [updateStatus, setUpdateStatus] = useState({
+    state: 'idle',
+    percent: 0,
+    message: '',
+    manual: false,
+    releaseUrl: 'https://github.com/Xenoinfo007/aprovado-clone/releases/latest',
+  });
+  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   useEffect(() => {
     api
@@ -37,14 +53,24 @@ export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, child
 
     updater.getVersion().then((v) => setAppVersion(v)).catch(() => {});
     const unsubscribe = updater.onStatus((payload) => {
-      setUpdateStatus(payload);
+      setBannerDismissed(false);
+      setUpdateStatus((prev) => ({ ...prev, ...payload }));
     });
     return () => {
       if (typeof unsubscribe === 'function') unsubscribe();
     };
   }, []);
 
+  useEffect(() => {
+    if (updateStatus.state === 'not-available' && updateStatus.manual) {
+      const timer = setTimeout(() => setBannerDismissed(true), 5000);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [updateStatus.state, updateStatus.manual]);
+
   const handleCheckUpdate = () => {
+    setBannerDismissed(false);
     window.aprovadoUpdater?.checkForUpdates();
   };
 
@@ -52,11 +78,19 @@ export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, child
     window.aprovadoUpdater?.installNow();
   };
 
+  const showProgressBanner =
+    updateStatus.state === 'available' ||
+    updateStatus.state === 'downloading' ||
+    updateStatus.state === 'downloaded';
+
+  const showManualFeedbackBanner =
+    !bannerDismissed &&
+    updateStatus.manual &&
+    (updateStatus.state === 'not-available' || updateStatus.state === 'error');
+
   return (
     <div className="min-h-screen app-canvas flex flex-col">
-      {(updateStatus.state === 'available' ||
-        updateStatus.state === 'downloading' ||
-        updateStatus.state === 'downloaded') && (
+      {showProgressBanner && (
         <div className="slide-down-in bg-[#5252D4] text-white text-xs px-4 py-2 flex flex-wrap items-center justify-center gap-3 shadow-sm">
           <DownloadCloud size={15} className="shrink-0" />
           <span className="font-medium">{updateStatus.message}</span>
@@ -80,6 +114,44 @@ export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, child
               Reiniciar e Atualizar
             </button>
           )}
+        </div>
+      )}
+
+      {showManualFeedbackBanner && (
+        <div
+          className={`slide-down-in text-xs px-4 py-2 flex flex-wrap items-center justify-center gap-3 shadow-sm ${
+            updateStatus.state === 'error'
+              ? 'bg-amber-50 text-amber-900 border-b border-amber-200'
+              : 'bg-emerald-50 text-emerald-900 border-b border-emerald-200'
+          }`}
+        >
+          {updateStatus.state === 'error' ? (
+            <AlertCircle size={14} className="shrink-0 text-amber-600" />
+          ) : (
+            <CheckCircle2 size={14} className="shrink-0 text-emerald-600" />
+          )}
+          <span className="font-medium">{updateStatus.message}</span>
+
+          {updateStatus.state === 'error' && updateStatus.releaseUrl && (
+            <a
+              href={updateStatus.releaseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3 py-0.5 rounded-full inline-flex items-center gap-1"
+            >
+              Baixar no GitHub
+              <ExternalLink size={11} />
+            </a>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setBannerDismissed(true)}
+            className="opacity-70 hover:opacity-100 p-0.5"
+            title="Fechar aviso"
+          >
+            <X size={13} />
+          </button>
         </div>
       )}
 
@@ -142,6 +214,8 @@ export default function AppShell({ activeTab, onChangeTab, onOpenTutorial, child
             >
               {updateStatus.state === 'checking' ? (
                 <RefreshCw size={12} className="animate-spin text-[#5252D4]" />
+              ) : updateStatus.state === 'error' ? (
+                <AlertCircle size={12} className="text-amber-600" />
               ) : (
                 <CheckCircle2 size={12} className="text-emerald-600" />
               )}
