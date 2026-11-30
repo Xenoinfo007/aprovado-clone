@@ -202,6 +202,24 @@ async function initDatabaseSchema() {
   for (const sql of statements) {
     await prisma.$executeRawUnsafe(sql);
   }
+
+  // Migrações incrementais seguras para bancos locais criados em versões anteriores
+  const alterStatements = [
+    `ALTER TABLE "CachedArticle" ADD COLUMN "fullContent" TEXT DEFAULT '';`,
+    `ALTER TABLE "CachedArticle" ADD COLUMN "categoriesJson" TEXT DEFAULT '[]';`,
+    `ALTER TABLE "JurisprudenceItem" ADD COLUMN "fullContent" TEXT DEFAULT '';`,
+    `ALTER TABLE "JurisprudenceItem" ADD COLUMN "sourceName" TEXT DEFAULT '';`,
+    `ALTER TABLE "JurisprudenceItem" ADD COLUMN "scheduledDate" TEXT DEFAULT '';`,
+    `ALTER TABLE "JurisprudenceItem" ADD COLUMN "notifyEnabled" INTEGER NOT NULL DEFAULT 0;`,
+  ];
+
+  for (const alterSql of alterStatements) {
+    try {
+      await prisma.$executeRawUnsafe(alterSql);
+    } catch {
+      // Coluna já existe
+    }
+  }
 }
 
 app.get('/api/health', (_, res) => res.json({ status: 'ok' }));

@@ -40,6 +40,17 @@ const HTML_ENTITIES = {
   ordm: 'º',
   ordf: 'ª',
   sect: '§',
+  laquo: '«',
+  raquo: '»',
+  bull: '•',
+};
+
+const BROWSER_HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  Accept:
+    'text/html,application/xhtml+xml,application/xml;q=0.9,application/rss+xml,application/atom+xml,application/json;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.7,en;q=0.6',
 };
 
 export function decodeHtmlEntities(input) {
@@ -75,6 +86,146 @@ export function stripHtml(input) {
     .trim();
 }
 
+/**
+ * Converte HTML rico em texto limpo com quebras de parágrafo, subtítulos e tópicos preservados
+ */
+export function htmlToReadableText(rawHtml) {
+  if (!rawHtml) return '';
+  let text = decodeHtmlEntities(rawHtml);
+
+  // Remove blocos não textuais
+  text = text
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, '')
+    .replace(/<svg[\s\S]*?<\/svg>/gi, '')
+    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<form[\s\S]*?<\/form>/gi, '');
+
+  // Preserva estrutura de parágrafos e listas
+  text = text
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|section|article|blockquote|tr|table|h[1-6])>/gi, '\n\n')
+    .replace(/<h[1-6]\b[^>]*>/gi, '\n\n')
+    .replace(/<li\b[^>]*>/gi, '\n• ')
+    .replace(/<\/li>/gi, '\n')
+    .replace(/<td\b[^>]*>/gi, ' | ')
+    .replace(/<[^>]+>/g, '');
+
+  text = decodeHtmlEntities(text);
+
+  const lines = text
+    .split('\n')
+    .map((l) => l.replace(/[ \t\u00A0]+/g, ' ').trim())
+    .filter((l) => l.length > 0);
+
+  // Remove linhas repetidas consecutivas e ruídos comuns de portais
+  const noiseRegex =
+    /^(compartilhe|compartilhar|tweetar|whatsapp|telegram|facebook|twitter|linkedin|imprimir|ouvir|enviar por e-mail|leia tamb[eé]m|veja tamb[eé]m|assine|cadastre-se|pol[ií]tica de privacidade|aceitar cookies|publicidade|an[uú]ncio|ir para o conte[uú]do|menu|buscar)$/i;
+
+  const cleaned = [];
+  for (const line of lines) {
+    if (noiseRegex.test(line)) continue;
+    if (cleaned.length > 0 && cleaned[cleaned.length - 1] === line) continue;
+    cleaned.push(line);
+  }
+
+  return cleaned.join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/**
+ * Extrai o corpo principal (teor da decisão / artigo) de uma página HTML oficial
+ */
+export function extractMainArticleFromHtml(html) {
+  if (!html || typeof html !== 'string') return '';
+
+  // Remove header, nav, footer e aside antes de buscar o bloco principal
+  const withoutChrome = html
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, '')
+    .replace(/<nav\b[\s\S]*?<\/nav>/gi, '')
+    .replace(/<footer\b[\s\S]*?<\/footer>/gi, '')
+    .replace(/<aside\b[\s\S]*?<\/aside>/gi, '');
+
+  const candidateSelectors = [
+    /<div\b[^>]*class=["'][^"']*(?:post-body|entry-content|article-content|noticia-texto|texto-noticia|materia-conteudo|conteudo-noticia|stf-noticia|text-noticia|single-content)[^"']*["'][^>]*>([\s\S]*?)<\/div>/i,
+    /<article\b[^>]*>([\s\S]*?)<\/article>/i,
+    /<main\b[^>]*>([\s\S]*?)<\/main>/i,
+    /<div\b[^>]*id=["'](?:conteudo|content|noticia|texto|materia|articleBody)["'][^>]*>([\s\S]*?)<\/div>/i,
+  ];
+
+  for (const regex of candidateSelectors) {
+    const match = regex.exec(withoutChrome);
+    if (match && match[1]) {
+      const extracted = htmlToReadableText(match[1]);
+      if (extracted.length >= 200) {
+        return extracted.slice(0, 18000);
+      }
+    }
+  }
+
+  // Fallback: coleta todos os parágrafos relevantes (<p>) do corpo da página
+  const pMatches = [];
+  const pRegex = /<p\b[^>]*>([\s\S]*?)<\/p>/gi;
+  let pm;
+  while ((pm = pRegex.exec(withoutChrome)) !== null) {
+    const txt = stripHtml(pm[1]);
+    if (txt.length >= 35 && !/cookies|pol[ií]tica de privacidade|todos os direitos reservados/i.test(txt)) {
+      pMatches.push(txt);
+    }
+  }
+
+  if (pMatches.length >= 2) {
+    return pMatches.join('\n\n').slice(0, 18000);
+  }
+
+  const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(withoutChrome);
+  return htmlToReadableText(bodyMatch ? bodyMatch[1] : withoutChrome).slice(0, 12000);
+}
+
+export async function fetchRawText(url, timeoutMs = 11000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: BROWSER_HEADERS,
+      redirect: 'follow',
+    });
+
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+
+    const arrayBuf = await res.arrayBuffer();
+    const buf = Buffer.from(arrayBuf);
+    const contentType = res.headers.get('content-type') || '';
+
+    let text = buf.toString('utf8');
+    const headSample = text.slice(0, 450);
+    if (
+      /iso-8859-1|windows-1252|latin1/i.test(contentType) ||
+      /charset=["']?(?:iso-8859-1|windows-1252)/i.test(headSample) ||
+      /encoding=["'](?:iso-8859-1|windows-1252)["']/i.test(headSample)
+    ) {
+      text = buf.toString('latin1');
+    }
+
+    return { text, finalUrl: res.url || url, contentType };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchPageReadableContent(url, timeoutMs = 12000) {
+  if (!url || !/^https?:\/\//i.test(url)) return '';
+  const { text } = await fetchRawText(url, timeoutMs);
+  return extractMainArticleFromHtml(text);
+}
+
 function extractTag(block, tagNames) {
   for (const tag of tagNames) {
     const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -88,13 +239,27 @@ function extractTag(block, tagNames) {
 }
 
 function extractAtomLink(block) {
-  const altMatch = /<link\b[^>]*\brel=["']alternate["'][^>]*\bhref=["']([^"']+)["'][^>]*\/?>/i.exec(
-    block
-  );
-  if (altMatch) return decodeHtmlEntities(altMatch[1]).trim();
-
-  const hrefMatch = /<link\b[^>]*\bhref=["']([^"']+)["'][^>]*\/?>/i.exec(block);
-  if (hrefMatch) return decodeHtmlEntities(hrefMatch[1]).trim();
+  const linkTags = block.match(/<link\b[^>]*>/gi) || [];
+  for (const tag of linkTags) {
+    const isAlt = /\brel\s*=\s*["']alternate["']/i.test(tag);
+    const hrefMatch = /\bhref\s*=\s*["']([^"']+)["']/i.exec(tag);
+    if (isAlt && hrefMatch) {
+      return decodeHtmlEntities(hrefMatch[1]).trim();
+    }
+  }
+  for (const tag of linkTags) {
+    const isHtml = /\btype\s*=\s*["']text\/html["']/i.test(tag);
+    const hrefMatch = /\bhref\s*=\s*["']([^"']+)["']/i.exec(tag);
+    if (isHtml && hrefMatch) {
+      return decodeHtmlEntities(hrefMatch[1]).trim();
+    }
+  }
+  for (const tag of linkTags) {
+    const hrefMatch = /\bhref\s*=\s*["']([^"']+)["']/i.exec(tag);
+    if (hrefMatch && !/\brel\s*=\s*["'](?:self|replies|edit)["']/i.test(tag)) {
+      return decodeHtmlEntities(hrefMatch[1]).trim();
+    }
+  }
 
   const textLink = extractTag(block, ['link', 'guid']);
   return stripHtml(textLink);
@@ -137,8 +302,14 @@ export function parseRssOrAtomXml(xmlText, sourceName = 'Feed') {
   for (const block of blocks) {
     const title = stripHtml(extractTag(block, ['title']));
     const url = extractAtomLink(block);
-    const rawDesc = extractTag(block, ['description', 'summary', 'content:encoded', 'content']);
-    const summary = stripHtml(rawDesc).slice(0, 500);
+    const rawEncoded = extractTag(block, ['content:encoded', 'content']);
+    const rawDesc = extractTag(block, ['description', 'summary']);
+    const richestHtml =
+      rawEncoded && rawEncoded.length > (rawDesc || '').length ? rawEncoded : rawDesc;
+
+    const fullContent = htmlToReadableText(richestHtml);
+    const summary = stripHtml(rawDesc || rawEncoded).slice(0, 520);
+
     const rawDate = extractTag(block, ['pubDate', 'published', 'updated', 'dc:date']);
     const parsedDate = rawDate ? new Date(stripHtml(rawDate)) : new Date();
     const publishedAt = !Number.isNaN(parsedDate.getTime())
@@ -146,20 +317,22 @@ export function parseRssOrAtomXml(xmlText, sourceName = 'Feed') {
       : new Date().toISOString();
 
     const categories = [];
-    const catRegex = /<category\b[^>]*>([\s\S]*?)<\/category>/gi;
+    const catRegex = /<category\b([^>]*)>([\s\S]*?)<\/category>/gi;
     let cm;
     while ((cm = catRegex.exec(block)) !== null) {
-      const val = stripHtml(cm[1]);
+      const termAttr = /\bterm\s*=\s*["']([^"']+)["']/i.exec(cm[1] || '');
+      const val = stripHtml(termAttr ? termAttr[1] : cm[2]);
       if (val && !categories.includes(val)) categories.push(val);
     }
 
-    const imageUrl = extractImageUrl(block, rawDesc);
+    const imageUrl = extractImageUrl(block, richestHtml);
 
     if (title && url && /^https?:\/\//i.test(url)) {
       items.push({
         sourceName,
         title,
         summary,
+        fullContent: fullContent.length >= 260 ? fullContent.slice(0, 20000) : '',
         url,
         imageUrl,
         categories,
@@ -171,38 +344,56 @@ export function parseRssOrAtomXml(xmlText, sourceName = 'Feed') {
   return items;
 }
 
-export async function fetchRssFeed(url, sourceName, timeoutMs = 8500) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+export async function fetchRssFeed(url, sourceName, timeoutMs = 11000) {
+  const { text } = await fetchRawText(url, timeoutMs);
+  return parseRssOrAtomXml(text, sourceName);
+}
 
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; AprovadoDesktop/2.6; +https://github.com/Xenoinfo007/aprovado-clone)',
-        Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
-      },
-      redirect: 'follow',
-    });
+/**
+ * Lê feeds públicos do Blogger em JSON (ideal para o Dizer o Direito — traz o conteúdo integral + categorias)
+ */
+export async function fetchBloggerJsonFeed(jsonUrl, sourceName, timeoutMs = 12000) {
+  const { text } = await fetchRawText(jsonUrl, timeoutMs);
+  const data = JSON.parse(text);
+  const entries = data?.feed?.entry || [];
+  const results = [];
 
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+  for (const entry of entries) {
+    const title = stripHtml(entry?.title?.$t || '');
+    const links = Array.isArray(entry?.link) ? entry.link : [];
+    const altLink = links.find((l) => l.rel === 'alternate' && l.href) || links.find((l) => l.href);
+    const url = altLink?.href || '';
+
+    const rawHtml = entry?.content?.$t || entry?.summary?.$t || '';
+    const fullContent = htmlToReadableText(rawHtml).slice(0, 22000);
+    const summary = stripHtml(rawHtml).slice(0, 520);
+
+    const rawDate = entry?.published?.$t || entry?.updated?.$t || '';
+    const parsedDate = rawDate ? new Date(rawDate) : new Date();
+    const publishedAt = !Number.isNaN(parsedDate.getTime())
+      ? parsedDate.toISOString()
+      : new Date().toISOString();
+
+    const categories = (Array.isArray(entry?.category) ? entry.category : [])
+      .map((c) => String(c?.term || '').trim())
+      .filter(Boolean);
+
+    const imageUrl =
+      entry?.media$thumbnail?.url || extractImageUrl('', rawHtml) || null;
+
+    if (title && url) {
+      results.push({
+        sourceName,
+        title,
+        summary,
+        fullContent,
+        url,
+        imageUrl,
+        categories,
+        publishedAt,
+      });
     }
-
-    const arrayBuf = await res.arrayBuffer();
-    const buf = Buffer.from(arrayBuf);
-    const contentType = res.headers.get('content-type') || '';
-
-    let text = buf.toString('utf8');
-    if (
-      /iso-8859-1|windows-1252|latin1/i.test(contentType) ||
-      /encoding=["']iso-8859-1["']/i.test(text.slice(0, 200))
-    ) {
-      text = buf.toString('latin1');
-    }
-
-    return parseRssOrAtomXml(text, sourceName);
-  } finally {
-    clearTimeout(timer);
   }
+
+  return results;
 }

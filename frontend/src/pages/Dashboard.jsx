@@ -11,6 +11,8 @@ import {
   X,
   BookOpen,
   Calendar,
+  Sparkles,
+  FileText,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { useStudy } from '../context/StudyContext';
@@ -48,16 +50,20 @@ function formatLongDateBR(dateObj) {
 export default function Dashboard() {
   const { subjects = [], activities = [], openActivityModal } = useStudy();
 
-  const [periodTab, setPeriodTab] = useState('hoje'); // 'hoje' | 'semana' | 'mes'
+  const [periodTab, setPeriodTab] = useState('hoje');
 
-  // Estado dos Artigos Jurídicos (Migalhas, ConJur, STJ, STF, Dizer o Direito + customizados)
+  // Artigos Jurídicos (Dizer o Direito em destaque, Migalhas, STF, STJ, ConJur)
   const [articles, setArticles] = useState([]);
+  const [dizerODireitoList, setDizerODireitoList] = useState([]);
   const [sources, setSources] = useState([]);
   const [selectedSourceId, setSelectedSourceId] = useState('');
   const [loadingArticles, setLoadingArticles] = useState(true);
   const [refreshingArticles, setRefreshingArticles] = useState(false);
   const [showSourcesModal, setShowSourcesModal] = useState(false);
+
+  // Modal de leitura integral no próprio app
   const [previewArticle, setPreviewArticle] = useState(null);
+  const [loadingFullArticle, setLoadingFullArticle] = useState(false);
 
   const [newSourceName, setNewSourceName] = useState('');
   const [newSourceUrl, setNewSourceUrl] = useState('');
@@ -66,9 +72,10 @@ export default function Dashboard() {
   const fetchArticles = useCallback(async (sourceId = '') => {
     try {
       const { data } = await api.get('/articles', {
-        params: { sourceId: sourceId || undefined, limit: 30 },
+        params: { sourceId: sourceId || undefined, limit: 40 },
       });
       setArticles(Array.isArray(data.articles) ? data.articles : []);
+      setDizerODireitoList(Array.isArray(data.dizerODireito) ? data.dizerODireito : []);
       setSources(Array.isArray(data.sources) ? data.sources : []);
     } catch (err) {
       console.error('Erro ao buscar artigos:', err);
@@ -91,6 +98,25 @@ export default function Dashboard() {
       alert(err.response?.data?.error || 'Não foi possível atualizar os feeds agora.');
     } finally {
       setRefreshingArticles(false);
+    }
+  };
+
+  const handleOpenArticleReader = async (art) => {
+    setPreviewArticle(art);
+    if (art.fullContent && art.fullContent.length >= 260) {
+      return;
+    }
+
+    setLoadingFullArticle(true);
+    try {
+      const { data } = await api.get(`/articles/${art.id}/content`);
+      setPreviewArticle(data);
+      setArticles((prev) => prev.map((a) => (a.id === data.id ? data : a)));
+      setDizerODireitoList((prev) => prev.map((a) => (a.id === data.id ? data : a)));
+    } catch {
+      // Mantém resumo
+    } finally {
+      setLoadingFullArticle(false);
     }
   };
 
@@ -135,17 +161,18 @@ export default function Dashboard() {
 
   const handleLogArticleStudy = (art) => {
     const matchedSub =
-      subjects.find((s) => /jurisprud|direito|constitucional|penal|administrativo|atualidad/i.test(s.name)) ||
-      subjects[0];
+      subjects.find((s) =>
+        /jurisprud|direito|constitucional|penal|administrativo|atualidad/i.test(s.name)
+      ) || subjects[0];
     setPreviewArticle(null);
     openActivityModal(null, {
       subjectId: matchedSub?.id || '',
       studyType: 'JURISPRUDENCIA',
-      notes: `[${art.sourceName}] ${art.title}\n${art.url}`,
+      notes: `[${art.sourceName}] ${art.title}\n${(art.summary || '').slice(0, 260)}`,
     });
   };
 
-  // Últimos 7 dias (gráfico de barras)
+  // Últimos 7 dias
   const last7Days = useMemo(() => {
     const now = new Date();
     const days = [];
@@ -181,7 +208,7 @@ export default function Dashboard() {
     });
   }, [activities]);
 
-  // Matérias mais estudadas (Hoje / Semana / Mês)
+  // Matérias mais estudadas
   const topSubjects = useMemo(() => {
     const now = new Date();
     const todayKey = getLocalDateKey(now.toISOString());
@@ -217,7 +244,6 @@ export default function Dashboard() {
       .slice(0, 15);
   }, [activities, periodTab]);
 
-  // Atividades recentes (limitado a 15 para manter o Dashboard instantâneo)
   const recentActivities = useMemo(() => {
     return [...activities]
       .sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt))
@@ -225,8 +251,14 @@ export default function Dashboard() {
   }, [activities]);
 
   const todayDisplay = useMemo(() => formatLongDateBR(new Date()), []);
-  const featuredArticle = articles[0] || null;
-  const secondaryArticles = articles.slice(1, 10);
+
+  // Destaque prioritário para o Dizer o Direito quando está em "Todos" ou na própria aba Dizer o Direito
+  const dizerFeatured = dizerODireitoList[0] || null;
+  const displayedArticles = useMemo(() => {
+    if (selectedSourceId) return articles.slice(0, 15);
+    if (!dizerFeatured) return articles.slice(0, 12);
+    return articles.filter((a) => a.id !== dizerFeatured.id).slice(0, 10);
+  }, [articles, selectedSourceId, dizerFeatured]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -381,7 +413,7 @@ export default function Dashboard() {
         )}
       </section>
 
-      {/* Coluna Direita: Artigos e Decisões Jurídicas (Migalhas, ConJur, STJ, STF, etc.) */}
+      {/* Coluna Direita: Artigos e Decisões Jurídicas (Atenção especial ao Dizer o Direito + Migalhas) */}
       <section className="lg:col-span-4 bg-white rounded-xl border border-gray-200 shadow-sm p-5 space-y-4">
         <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-3">
           <div className="flex items-center gap-2">
@@ -395,7 +427,7 @@ export default function Dashboard() {
               disabled={refreshingArticles}
               onClick={handleRefreshArticles}
               className="p-1.5 rounded-full text-gray-500 hover:text-[#5252D4] hover:bg-indigo-50 disabled:opacity-50"
-              title="Atualizar notícias e decisões agora"
+              title="Atualizar Dizer o Direito, Migalhas e portais agora"
             >
               <RefreshCw size={14} className={refreshingArticles ? 'animate-spin' : ''} />
             </button>
@@ -403,21 +435,21 @@ export default function Dashboard() {
               type="button"
               onClick={() => setShowSourcesModal(true)}
               className="p-1.5 rounded-full text-gray-500 hover:text-[#5252D4] hover:bg-indigo-50"
-              title="Gerenciar sites (Migalhas, ConJur, STJ, STF ou adicionar novo RSS)"
+              title="Gerenciar fontes RSS"
             >
               <Settings size={14} />
             </button>
           </div>
         </div>
 
-        {/* Filtros por fonte */}
+        {/* Filtros por fonte (Dizer o Direito e Migalhas no topo) */}
         <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
             onClick={() => setSelectedSourceId('')}
             className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
               selectedSourceId === ''
-                ? 'bg-[#5252D4] text-white'
+                ? 'bg-slate-900 text-white'
                 : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
             }`}
           >
@@ -425,113 +457,135 @@ export default function Dashboard() {
           </button>
           {sources
             .filter((s) => s.enabled)
-            .map((src) => (
-              <button
-                key={src.id}
-                type="button"
-                onClick={() => setSelectedSourceId(src.id)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
-                  selectedSourceId === src.id
-                    ? 'bg-[#5252D4] text-white'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}
-              >
-                {src.name}
-              </button>
-            ))}
+            .map((src) => {
+              const isDod = src.id === 'src-dizerodireito';
+              const active = selectedSourceId === src.id;
+              return (
+                <button
+                  key={src.id}
+                  type="button"
+                  onClick={() => setSelectedSourceId(src.id)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors inline-flex items-center gap-1 ${
+                    active
+                      ? 'bg-[#5252D4] text-white'
+                      : isDod
+                      ? 'bg-indigo-50 text-[#5252D4] border border-indigo-200 hover:bg-indigo-100'
+                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}
+                >
+                  {isDod && <Sparkles size={10} />}
+                  {src.name}
+                  {src.count > 0 && <span className="opacity-70 text-[10px]">({src.count})</span>}
+                </button>
+              );
+            })}
         </div>
 
         {loadingArticles ? (
           <p className="text-xs text-gray-400 text-center py-8">
-            Carregando decisões e artigos jurídicos...
+            Carregando Dizer o Direito, Migalhas e decisões...
           </p>
-        ) : !featuredArticle ? (
+        ) : !dizerFeatured && displayedArticles.length === 0 ? (
           <div className="text-center py-8 space-y-2 border border-dashed border-gray-200 rounded-xl p-4">
             <p className="text-xs text-gray-500">
-              Nenhum artigo em cache ainda (verifique a conexão com a internet).
+              Nenhum artigo em cache ainda. Clique abaixo para sincronizar.
             </p>
             <button
               type="button"
               onClick={handleRefreshArticles}
               className="bg-[#5252D4] text-white text-xs font-semibold px-4 py-1.5 rounded-full"
             >
-              Tentar carregar agora
+              Atualizar agora
             </button>
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Artigo em destaque */}
-            <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 space-y-2">
-              <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
-                <span className="bg-indigo-100 text-[#5252D4] px-2 py-0.5 rounded-full">
-                  {featuredArticle.sourceName}
-                </span>
-                <span className="text-gray-400 flex items-center gap-1">
-                  <Calendar size={10} />
-                  {formatShortDateBR(featuredArticle.publishedAt)}
-                </span>
-              </div>
+            {/* Bloco Especial de Destaque: Dizer o Direito */}
+            {dizerFeatured && (!selectedSourceId || selectedSourceId === 'src-dizerodireito') && (
+              <div className="bg-gradient-to-br from-indigo-50 to-purple-50 border border-indigo-200 rounded-xl p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+                  <span className="bg-gradient-to-r from-[#5252D4] to-[#7C3AED] text-white px-2.5 py-0.5 rounded-full inline-flex items-center gap-1">
+                    <Sparkles size={10} />
+                    Dizer o Direito • Destaque
+                  </span>
+                  <span className="text-indigo-700/70 flex items-center gap-1">
+                    <Calendar size={10} />
+                    {formatShortDateBR(dizerFeatured.publishedAt)}
+                  </span>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => setPreviewArticle(featuredArticle)}
-                className="text-left text-sm font-bold text-gray-800 hover:text-[#5252D4] leading-snug"
-              >
-                {featuredArticle.title}
-              </button>
-
-              {featuredArticle.summary && (
-                <p className="text-xs text-gray-600 line-clamp-3 leading-relaxed">
-                  {featuredArticle.summary}
-                </p>
-              )}
-
-              <div className="flex items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setPreviewArticle(featuredArticle)}
-                  className="text-[11px] font-semibold text-[#5252D4] hover:underline"
+                  onClick={() => handleOpenArticleReader(dizerFeatured)}
+                  className="text-left text-sm font-bold text-indigo-950 hover:text-[#5252D4] leading-snug"
                 >
-                  Ler resumo
+                  {dizerFeatured.title}
                 </button>
-                <a
-                  href={featuredArticle.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-[11px] font-semibold px-3 py-1 rounded-full inline-flex items-center gap-1"
-                >
-                  Abrir notícia
-                  <ExternalLink size={11} />
-                </a>
-              </div>
-            </div>
 
-            {/* Demais artigos recentes */}
-            <div className="divide-y divide-gray-100 max-h-[380px] overflow-y-auto pr-1">
-              {secondaryArticles.map((art) => (
+                {dizerFeatured.summary && (
+                  <p className="text-xs text-slate-700 line-clamp-3 leading-relaxed">
+                    {dizerFeatured.summary}
+                  </p>
+                )}
+
+                {dizerFeatured.categories?.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {dizerFeatured.categories.slice(0, 3).map((cat) => (
+                      <span
+                        key={cat}
+                        className="text-[10px] font-semibold bg-white/80 text-indigo-700 border border-indigo-200/70 px-2 py-0.5 rounded-full"
+                      >
+                        {cat}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenArticleReader(dizerFeatured)}
+                    className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-[11px] font-semibold px-3.5 py-1 rounded-full inline-flex items-center gap-1 shadow-sm"
+                  >
+                    <FileText size={11} />
+                    Ler completo no app
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSourceId('src-dizerodireito')}
+                    className="text-[11px] font-semibold text-[#5252D4] hover:underline"
+                  >
+                    Ver todos ({dizerODireitoList.length})
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Demais artigos (Migalhas, Dizer o Direito, STJ, STF, ConJur) */}
+            <div className="divide-y divide-gray-100 max-h-[410px] overflow-y-auto pr-1">
+              {displayedArticles.map((art) => (
                 <div key={art.id} className="py-2.5 space-y-1">
                   <div className="flex items-center justify-between gap-2 text-[10px]">
-                    <span className="font-bold text-[#5252D4]">{art.sourceName}</span>
+                    <span
+                      className={`font-bold ${
+                        art.sourceId === 'src-dizerodireito'
+                          ? 'text-purple-700'
+                          : art.sourceId === 'src-migalhas'
+                          ? 'text-rose-700'
+                          : 'text-[#5252D4]'
+                      }`}
+                    >
+                      {art.sourceName}
+                    </span>
                     <span className="text-gray-400">{formatShortDateBR(art.publishedAt)}</span>
                   </div>
-                  <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPreviewArticle(art)}
-                      className="text-left text-xs font-semibold text-gray-700 hover:text-[#5252D4] leading-snug"
-                    >
-                      {art.title}
-                    </button>
-                    <a
-                      href={art.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-gray-400 hover:text-[#5252D4] p-0.5 shrink-0"
-                      title="Abrir no navegador"
-                    >
-                      <ExternalLink size={12} />
-                    </a>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenArticleReader(art)}
+                    className="text-left block w-full text-xs font-semibold text-gray-700 hover:text-[#5252D4] leading-snug"
+                  >
+                    {art.title}
+                  </button>
                 </div>
               ))}
             </div>
@@ -539,11 +593,11 @@ export default function Dashboard() {
         )}
       </section>
 
-      {/* Modal de Leitura Rápida do Artigo */}
+      {/* Modal de Leitura Integral do Artigo no próprio App */}
       {previewArticle && (
-        <div className="modal-backdrop fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-          <div className="modal-panel bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+        <div className="modal-backdrop fixed inset-0 bg-slate-900/70 z-50 flex items-center justify-center p-4">
+          <div className="modal-panel bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 bg-slate-50">
               <div className="flex items-center gap-2">
                 <span className="bg-indigo-100 text-[#5252D4] text-[11px] font-bold px-2.5 py-0.5 rounded-full">
                   {previewArticle.sourceName}
@@ -555,45 +609,57 @@ export default function Dashboard() {
               <button
                 type="button"
                 onClick={() => setPreviewArticle(null)}
-                className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100"
+                className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-200"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
-              <h3 className="text-base font-bold text-gray-800 leading-snug">
+            <div className="p-6 overflow-y-auto flex-1 space-y-4">
+              <h3 className="text-base font-bold text-gray-900 leading-snug">
                 {previewArticle.title}
               </h3>
-              <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-line">
-                {previewArticle.summary || 'Clique no botão abaixo para ler o conteúdo completo no portal.'}
-              </p>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => handleLogArticleStudy(previewArticle)}
-                  className="bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-semibold px-3.5 py-1.5 rounded-full"
-                >
-                  + Registrar leitura no histórico
-                </button>
+              {loadingFullArticle ? (
+                <div className="py-10 text-center space-y-2">
+                  <RefreshCw size={20} className="mx-auto animate-spin text-[#5252D4]" />
+                  <p className="text-xs text-gray-500">Carregando texto completo...</p>
+                </div>
+              ) : (
+                <div className="text-sm text-gray-700 leading-relaxed whitespace-pre-line bg-slate-50/70 border border-slate-200/80 rounded-xl p-4">
+                  {previewArticle.fullContent ||
+                    previewArticle.summary ||
+                    'Conteúdo resumido indisponível.'}
+                </div>
+              )}
+            </div>
 
+            <div className="px-5 py-3.5 border-t border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => handleLogArticleStudy(previewArticle)}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-1.5 rounded-full"
+              >
+                + Registrar leitura no histórico
+              </button>
+
+              {previewArticle.url && (
                 <a
                   href={previewArticle.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-semibold px-4 py-1.5 rounded-full inline-flex items-center gap-1.5"
+                  className="text-xs font-semibold text-gray-500 hover:text-[#5252D4] inline-flex items-center gap-1"
                 >
-                  Ler na íntegra no site
-                  <ExternalLink size={13} />
+                  Fonte original
+                  <ExternalLink size={12} />
                 </a>
-              </div>
+              )}
             </div>
           </div>
         </div>
       )}
 
-      {/* Modal de Gerenciamento de Portais / Sites RSS */}
+      {/* Modal de Gerenciamento de Fontes RSS */}
       {showSourcesModal && (
         <div className="modal-backdrop fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
           <div className="modal-panel bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden">
@@ -629,7 +695,12 @@ export default function Dashboard() {
                         onChange={() => handleToggleSource(src)}
                       />
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-gray-800 truncate">{src.name}</p>
+                        <p className="text-xs font-bold text-gray-800 truncate">
+                          {src.name}{' '}
+                          <span className="text-[10px] font-normal text-gray-400">
+                            ({src.count || 0} salvos)
+                          </span>
+                        </p>
                         <p className="text-[10px] text-gray-400 truncate">{src.url}</p>
                       </div>
                     </label>
@@ -653,7 +724,7 @@ export default function Dashboard() {
                 <input
                   type="text"
                   required
-                  placeholder="Nome do portal (ex.: JOTA, Migalhas, Meu Blog...)"
+                  placeholder="Nome do portal (ex.: JOTA, Informativo...)"
                   value={newSourceName}
                   onChange={(e) => setNewSourceName(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white"
@@ -661,7 +732,7 @@ export default function Dashboard() {
                 <input
                   type="url"
                   required
-                  placeholder="URL do feed RSS (ex.: https://www.migalhas.com.br/rss/quentes)"
+                  placeholder="URL do feed RSS (ex.: https://...)"
                   value={newSourceUrl}
                   onChange={(e) => setNewSourceUrl(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white"
