@@ -4,6 +4,7 @@ import {
   Pencil,
   Trash2,
   ChevronRight,
+  ChevronDown,
   Check,
   X,
   BookOpen,
@@ -45,6 +46,9 @@ const STUDY_TYPE_META = {
   AULA: { icon: GraduationCap, label: 'Aula', badge: 'bg-rose-50 text-rose-700 border-rose-200' },
 };
 
+const INITIAL_SUBJECT_ACTIVITIES = 25;
+const SUBJECT_ACTIVITIES_STEP = 30;
+
 function formatDateBR(iso) {
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return '';
@@ -74,6 +78,7 @@ export default function Subjects() {
 
   const [expandedId, setExpandedId] = useState(null);
   const [innerTabBySubject, setInnerTabBySubject] = useState({});
+  const [visibleLimitBySubject, setVisibleLimitBySubject] = useState({});
   const [showNewForm, setShowNewForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState(COLOR_PALETTE[0]);
@@ -102,7 +107,13 @@ export default function Subjects() {
       }
       const entry = map[act.subjectId];
       entry.totalSeconds += act.durationSeconds || 0;
-      entry.activities.push(act);
+      entry.activities.push({
+        raw: act,
+        ts: new Date(act.startedAt).getTime() || 0,
+        dateLabel: formatDateBR(act.startedAt),
+        timeLabel: formatTimeHHMM(act.startedAt),
+        durationLabel: formatDuration(act.durationSeconds || 0),
+      });
       if (act.notes && act.notes.trim()) entry.notesCount += 1;
 
       const t = act.studyType || 'VIDEO';
@@ -114,7 +125,7 @@ export default function Subjects() {
     });
 
     Object.values(map).forEach((entry) => {
-      entry.activities.sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt));
+      entry.activities.sort((a, b) => b.ts - a.ts);
     });
 
     return map;
@@ -405,11 +416,15 @@ export default function Subjects() {
             };
             const studyFormsEntries = Object.entries(subStats.typesMap);
             const activeInnerTab = innerTabBySubject[sub.id] || 'anotacoes';
+            const visibleLimit = visibleLimitBySubject[sub.id] || INITIAL_SUBJECT_ACTIVITIES;
+            const visibleActivities = subStats.activities.slice(0, visibleLimit);
+            const remainingSubActs = Math.max(0, subStats.activities.length - visibleLimit);
 
             return (
               <div
                 key={sub.id}
-                className="subject-card-anim border border-gray-200 rounded-lg overflow-hidden"
+                className="border border-gray-200 rounded-lg overflow-hidden"
+                style={{ contentVisibility: 'auto', containIntrinsicSize: '1px 56px' }}
               >
                 <div
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-white border-l-4"
@@ -590,7 +605,7 @@ export default function Subjects() {
                         </p>
                       ) : (
                         <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                          {subStats.activities.map((act) => {
+                          {visibleActivities.map(({ raw: act, dateLabel, timeLabel, durationLabel }) => {
                             const meta =
                               STUDY_TYPE_META[act.studyType] || STUDY_TYPE_META.VIDEO;
                             const TypeIcon = meta.icon;
@@ -598,7 +613,7 @@ export default function Subjects() {
                               <div
                                 key={act.id}
                                 onClick={() => openActivityModal(act)}
-                                className="activity-card-anim group bg-white border border-gray-200 rounded-lg px-3.5 py-2.5 cursor-pointer hover:border-indigo-300"
+                                className="group bg-white border border-gray-200 rounded-lg px-3.5 py-2.5 cursor-pointer hover:border-indigo-300"
                               >
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div className="flex flex-wrap items-center gap-2">
@@ -623,10 +638,10 @@ export default function Subjects() {
                                       </span>
                                     )}
                                     <span>
-                                      {formatDateBR(act.startedAt)} • {formatTimeHHMM(act.startedAt)}
+                                      {dateLabel} • {timeLabel}
                                     </span>
                                     <span className="font-semibold text-gray-700">
-                                      {formatDuration(act.durationSeconds)}
+                                      {durationLabel}
                                     </span>
                                     <button
                                       type="button"
@@ -656,6 +671,22 @@ export default function Subjects() {
                               </div>
                             );
                           })}
+
+                          {remainingSubActs > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisibleLimitBySubject((prev) => ({
+                                  ...prev,
+                                  [sub.id]: visibleLimit + SUBJECT_ACTIVITIES_STEP,
+                                }))
+                              }
+                              className="w-full bg-white hover:bg-indigo-50 border border-indigo-200 text-[#5252D4] text-xs font-semibold py-1.5 rounded-full flex items-center justify-center gap-1"
+                            >
+                              <ChevronDown size={13} />
+                              Carregar mais registros ({remainingSubActs} restantes)
+                            </button>
+                          )}
                         </div>
                       )
                     ) : (
@@ -689,7 +720,7 @@ export default function Subjects() {
                             {sub.contents.map((content) => (
                               <li
                                 key={content.id}
-                                className="activity-card-anim flex items-center justify-between px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"
+                                className="flex items-center justify-between px-3 py-2 text-xs text-gray-700 hover:bg-gray-50"
                               >
                                 <span>{content.title}</span>
                                 <button

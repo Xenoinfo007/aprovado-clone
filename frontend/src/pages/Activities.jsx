@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import {
   Plus,
   Download,
@@ -20,6 +20,7 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  ChevronDown,
 } from 'lucide-react';
 import { useStudy } from '../context/StudyContext';
 import { formatDuration, formatTimeHHMM } from '../utils/formatters';
@@ -49,6 +50,11 @@ const MONTHS_PT = [
   'Dezembro',
 ];
 
+const INITIAL_HISTORY_BATCH = 40;
+const HISTORY_BATCH_STEP = 40;
+const INITIAL_CALENDAR_DAY_BATCH = 30;
+const CALENDAR_DAY_BATCH_STEP = 30;
+
 function getLocalDateKey(isoString) {
   const dt = new Date(isoString);
   if (Number.isNaN(dt.getTime())) return '0000-00-00';
@@ -64,6 +70,149 @@ function formatDateBR(dateKey) {
   return `${d}/${m}/${y}`;
 }
 
+const HistoryActivityRow = memo(function HistoryActivityRow({ item, onEdit, onDelete }) {
+  const { raw: act, timeLabel, durationLabel } = item;
+  const typeMeta = STUDY_TYPE_META[act.studyType] || STUDY_TYPE_META.VIDEO;
+  const TypeIcon = typeMeta.icon;
+
+  return (
+    <div
+      onClick={() => onEdit(act)}
+      className="group py-3 px-2 -mx-2 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            className="w-3 h-3 rounded-full shrink-0"
+            style={{ backgroundColor: act.subject?.color || '#5252D4' }}
+          />
+          <span className="text-sm font-bold text-gray-800 truncate">
+            {act.subject?.name || 'Matéria'}
+          </span>
+          {act.content?.title && (
+            <span className="text-xs text-gray-500 truncate">• {act.content.title}</span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3.5 text-xs text-gray-500 shrink-0">
+          {act.exercisesTotal > 0 && (
+            <span
+              className="text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full"
+              title="Desempenho em exercícios"
+            >
+              {act.exercisesCorrect}/{act.exercisesTotal} acertos
+            </span>
+          )}
+
+          <span className="flex items-center gap-1" title="Horário de início">
+            <Clock size={13} className="text-gray-400" />
+            {timeLabel}
+          </span>
+
+          <span className="flex items-center gap-1" title="Duração">
+            <Timer size={13} className="text-gray-400" />
+            {durationLabel}
+          </span>
+
+          <span title={`Forma de estudo: ${typeMeta.label}`}>
+            <TypeIcon size={14} className="text-gray-500" />
+          </span>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(act.id);
+            }}
+            className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#CC2947] p-1"
+            title="Excluir atividade"
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+      </div>
+
+      {act.notes && (
+        <p className="text-xs italic text-gray-500 mt-1.5 leading-relaxed">{act.notes}</p>
+      )}
+    </div>
+  );
+});
+
+const HistoryDayGroup = memo(function HistoryDayGroup({ group, onEdit, onDelete }) {
+  return (
+    <div
+      className="space-y-3"
+      style={{ contentVisibility: 'auto', containIntrinsicSize: '1px 180px' }}
+    >
+      <div>
+        <div className="flex items-center gap-3">
+          <h3 className="text-2xl font-light text-gray-700 tracking-tight">
+            {group.formattedDate}
+          </h3>
+          <span className="bg-[#E5E5FA] text-[#5252D4] text-xs font-bold px-3 py-0.5 rounded-full">
+            {group.totalDurationLabel}
+          </span>
+        </div>
+        <p className="text-xs font-medium text-gray-500 mt-0.5">
+          Total de atividades realizadas: {group.totalCount}
+          {group.items.length < group.totalCount && (
+            <span className="text-gray-400 font-normal">
+              {' '}
+              (exibindo {group.items.length} de {group.totalCount})
+            </span>
+          )}
+        </p>
+      </div>
+
+      <div className="divide-y divide-gray-200 border-b border-gray-200">
+        {group.items.map((item) => (
+          <HistoryActivityRow
+            key={item.id}
+            item={item}
+            onEdit={onEdit}
+            onDelete={onDelete}
+          />
+        ))}
+      </div>
+    </div>
+  );
+});
+
+const CalendarSideRow = memo(function CalendarSideRow({ item, onEdit }) {
+  const { raw: act, timeLabel, durationLabel } = item;
+  const typeMeta = STUDY_TYPE_META[act.studyType] || STUDY_TYPE_META.VIDEO;
+  const TypeIcon = typeMeta.icon;
+
+  return (
+    <div
+      onClick={() => onEdit(act)}
+      className="py-2.5 cursor-pointer hover:bg-white rounded px-2 -mx-2"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span
+            className="w-2.5 h-2.5 rounded-full shrink-0"
+            style={{ backgroundColor: act.subject?.color || '#5252D4' }}
+          />
+          <span className="text-xs font-bold text-gray-800 truncate">
+            {act.subject?.name}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 text-[11px] text-gray-500 shrink-0">
+          <span>{timeLabel}</span>
+          <span>•</span>
+          <span>{durationLabel}</span>
+          <TypeIcon size={12} />
+        </div>
+      </div>
+      {act.notes && (
+        <p className="text-[11px] italic text-gray-500 mt-1 line-clamp-2">{act.notes}</p>
+      )}
+    </div>
+  );
+});
+
 export default function Activities() {
   const {
     subjects = [],
@@ -76,6 +225,8 @@ export default function Activities() {
   } = useStudy();
 
   const fileInputRef = useRef(null);
+  const loadMoreRef = useRef(null);
+  const [, startTransition] = useTransition();
 
   const [subTab, setSubTab] = useState('historico');
   const [importing, setImporting] = useState(false);
@@ -94,6 +245,12 @@ export default function Activities() {
     endDate: '',
   });
 
+  // Limite progressivo de renderização (evita montar 700+ nós de uma vez no DOM)
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState(INITIAL_HISTORY_BATCH);
+  const [visibleCalendarDayCount, setVisibleCalendarDayCount] = useState(
+    INITIAL_CALENDAR_DAY_BATCH
+  );
+
   const [calendarDate, setCalendarDate] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -101,6 +258,33 @@ export default function Activities() {
   const [selectedCalendarDay, setSelectedCalendarDay] = useState(() =>
     getLocalDateKey(new Date().toISOString())
   );
+
+  // Pré-processa e ordena as atividades uma única vez quando `activities` muda
+  const indexedActivities = useMemo(() => {
+    const list = activities.map((act) => {
+      const dt = new Date(act.startedAt);
+      const valid = !Number.isNaN(dt.getTime());
+      const ts = valid ? dt.getTime() : 0;
+      const dateKey = valid
+        ? `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(
+            dt.getDate()
+          ).padStart(2, '0')}`
+        : '0000-00-00';
+
+      return {
+        id: act.id,
+        raw: act,
+        ts,
+        dateKey,
+        durationSeconds: act.durationSeconds || 0,
+        timeLabel: formatTimeHHMM(act.startedAt),
+        durationLabel: formatDuration(act.durationSeconds || 0),
+      };
+    });
+
+    list.sort((a, b) => b.ts - a.ts);
+    return list;
+  }, [activities]);
 
   const availableContents = useMemo(() => {
     if (subjectInput) {
@@ -125,28 +309,37 @@ export default function Activities() {
   const handleSubjectFilterChange = (newSubId) => {
     setSubjectInput(newSubId);
     setContentInput('');
-    setAppliedFilters((prev) => ({
-      ...prev,
-      subjectId: newSubId,
-      contentId: '',
-    }));
+    startTransition(() => {
+      setVisibleHistoryCount(INITIAL_HISTORY_BATCH);
+      setAppliedFilters((prev) => ({
+        ...prev,
+        subjectId: newSubId,
+        contentId: '',
+      }));
+    });
   };
 
   const handleContentFilterChange = (newCntId) => {
     setContentInput(newCntId);
-    setAppliedFilters((prev) => ({
-      ...prev,
-      contentId: newCntId,
-    }));
+    startTransition(() => {
+      setVisibleHistoryCount(INITIAL_HISTORY_BATCH);
+      setAppliedFilters((prev) => ({
+        ...prev,
+        contentId: newCntId,
+      }));
+    });
   };
 
   const handleApplyFilters = (e) => {
     if (e) e.preventDefault();
-    setAppliedFilters({
-      subjectId: subjectInput,
-      contentId: contentInput,
-      startDate: startDateInput,
-      endDate: endDateInput,
+    startTransition(() => {
+      setVisibleHistoryCount(INITIAL_HISTORY_BATCH);
+      setAppliedFilters({
+        subjectId: subjectInput,
+        contentId: contentInput,
+        startDate: startDateInput,
+        endDate: endDateInput,
+      });
     });
   };
 
@@ -155,13 +348,43 @@ export default function Activities() {
     setContentInput('');
     setStartDateInput('');
     setEndDateInput('');
-    setAppliedFilters({
-      subjectId: '',
-      contentId: '',
-      startDate: '',
-      endDate: '',
+    startTransition(() => {
+      setVisibleHistoryCount(INITIAL_HISTORY_BATCH);
+      setAppliedFilters({
+        subjectId: '',
+        contentId: '',
+        startDate: '',
+        endDate: '',
+      });
     });
   };
+
+  const handleSwitchSubTab = (nextTab) => {
+    startTransition(() => {
+      setSubTab(nextTab);
+      if (nextTab === 'historico') {
+        setVisibleHistoryCount(INITIAL_HISTORY_BATCH);
+      } else {
+        setVisibleCalendarDayCount(INITIAL_CALENDAR_DAY_BATCH);
+      }
+    });
+  };
+
+  const handleEditActivity = useCallback(
+    (act) => {
+      openActivityModal(act);
+    },
+    [openActivityModal]
+  );
+
+  const handleDeleteActivity = useCallback(
+    (id) => {
+      if (window.confirm('Deseja excluir esta atividade?')) {
+        deleteActivity(id);
+      }
+    },
+    [deleteActivity]
+  );
 
   const hasActiveFilters = Boolean(
     appliedFilters.subjectId ||
@@ -170,47 +393,94 @@ export default function Activities() {
       appliedFilters.endDate
   );
 
+  // Como `indexedActivities` já está ordenado por `ts` desc, filtrar preserva a ordem em O(N)
   const filteredActivities = useMemo(() => {
-    return activities
-      .filter((act) => {
-        if (appliedFilters.subjectId && act.subjectId !== appliedFilters.subjectId) {
-          return false;
-        }
-        if (appliedFilters.contentId && act.contentId !== appliedFilters.contentId) {
-          return false;
-        }
-        const dayKey = getLocalDateKey(act.startedAt);
-        if (appliedFilters.startDate && dayKey < appliedFilters.startDate) {
-          return false;
-        }
-        if (appliedFilters.endDate && dayKey > appliedFilters.endDate) {
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => new Date(b.startedAt) - new Date(a.startedAt));
-  }, [activities, appliedFilters]);
+    if (!hasActiveFilters) return indexedActivities;
 
-  const groupedDays = useMemo(() => {
+    return indexedActivities.filter((item) => {
+      const act = item.raw;
+      if (appliedFilters.subjectId && act.subjectId !== appliedFilters.subjectId) {
+        return false;
+      }
+      if (appliedFilters.contentId && act.contentId !== appliedFilters.contentId) {
+        return false;
+      }
+      if (appliedFilters.startDate && item.dateKey < appliedFilters.startDate) {
+        return false;
+      }
+      if (appliedFilters.endDate && item.dateKey > appliedFilters.endDate) {
+        return false;
+      }
+      return true;
+    });
+  }, [indexedActivities, appliedFilters, hasActiveFilters]);
+
+  // Totais reais por dia (rápido em O(N), sem criar DOM)
+  const dayTotalsMap = useMemo(() => {
+    const map = new Map();
+    for (let i = 0; i < filteredActivities.length; i += 1) {
+      const item = filteredActivities[i];
+      let entry = map.get(item.dateKey);
+      if (!entry) {
+        entry = { totalSeconds: 0, totalCount: 0 };
+        map.set(item.dateKey, entry);
+      }
+      entry.totalSeconds += item.durationSeconds;
+      entry.totalCount += 1;
+    }
+    return map;
+  }, [filteredActivities]);
+
+  // Agrupa apenas a janela visível atual para manter o DOM leve e instantâneo
+  const visibleGroupedDays = useMemo(() => {
+    if (subTab !== 'historico') return [];
+
+    const sliceEnd = Math.min(visibleHistoryCount, filteredActivities.length);
     const groupsMap = new Map();
 
-    filteredActivities.forEach((act) => {
-      const dateKey = getLocalDateKey(act.startedAt);
-      if (!groupsMap.has(dateKey)) {
-        groupsMap.set(dateKey, {
-          dateKey,
-          formattedDate: formatDateBR(dateKey),
-          totalSeconds: 0,
+    for (let i = 0; i < sliceEnd; i += 1) {
+      const item = filteredActivities[i];
+      let group = groupsMap.get(item.dateKey);
+      if (!group) {
+        const totals = dayTotalsMap.get(item.dateKey) || { totalSeconds: 0, totalCount: 0 };
+        group = {
+          dateKey: item.dateKey,
+          formattedDate: formatDateBR(item.dateKey),
+          totalSeconds: totals.totalSeconds,
+          totalDurationLabel: formatDuration(totals.totalSeconds),
+          totalCount: totals.totalCount,
           items: [],
-        });
+        };
+        groupsMap.set(item.dateKey, group);
       }
-      const group = groupsMap.get(dateKey);
-      group.totalSeconds += act.durationSeconds || 0;
-      group.items.push(act);
-    });
+      group.items.push(item);
+    }
 
-    return Array.from(groupsMap.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
-  }, [filteredActivities]);
+    return Array.from(groupsMap.values());
+  }, [subTab, filteredActivities, visibleHistoryCount, dayTotalsMap]);
+
+  const remainingHistoryCount = Math.max(0, filteredActivities.length - visibleHistoryCount);
+
+  // Carregamento automático conforme o usuário rola a tela para baixo
+  useEffect(() => {
+    if (subTab !== 'historico' || remainingHistoryCount <= 0) return undefined;
+    const target = loadMoreRef.current;
+    if (!target || typeof IntersectionObserver === 'undefined') return undefined;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleHistoryCount((prev) =>
+            Math.min(filteredActivities.length, prev + HISTORY_BATCH_STEP)
+          );
+        }
+      },
+      { rootMargin: '400px' }
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [subTab, remainingHistoryCount, filteredActivities.length]);
 
   const handleExportExcel = async () => {
     if (filteredActivities.length === 0) {
@@ -250,7 +520,9 @@ export default function Activities() {
       if (result.updatedActivities > 0) {
         parts.push(`${result.updatedActivities} registro(s) com data corrigida`);
       }
-      if (result.createdSubjects > 0) parts.push(`${result.createdSubjects} matéria(s) adicionada(s)`);
+      if (result.createdSubjects > 0) {
+        parts.push(`${result.createdSubjects} matéria(s) adicionada(s)`);
+      }
       if (result.createdContents > 0) parts.push(`${result.createdContents} conteúdo(s)`);
       if (result.importedActivities > 0) {
         parts.push(`${result.importedActivities} novo(s) registro(s) importado(s)`);
@@ -281,17 +553,33 @@ export default function Activities() {
     }
   };
 
-  const activitiesByDayMap = useMemo(() => {
+  // Dados do Calendário só são calculados quando a aba Calendário está aberta
+  const calendarSummaryByDay = useMemo(() => {
+    if (subTab !== 'calendario') return {};
     const map = {};
-    activities.forEach((act) => {
-      const key = getLocalDateKey(act.startedAt);
-      if (!map[key]) map[key] = [];
-      map[key].push(act);
-    });
+    for (let i = 0; i < indexedActivities.length; i += 1) {
+      const item = indexedActivities[i];
+      let bucket = map[item.dateKey];
+      if (!bucket) {
+        bucket = { totalSeconds: 0, count: 0, dots: [], items: [] };
+        map[item.dateKey] = bucket;
+      }
+      bucket.totalSeconds += item.durationSeconds;
+      bucket.count += 1;
+      bucket.items.push(item);
+      if (bucket.dots.length < 5) {
+        bucket.dots.push({
+          id: item.id,
+          color: item.raw.subject?.color || '#5252D4',
+          name: item.raw.subject?.name || '',
+        });
+      }
+    }
     return map;
-  }, [activities]);
+  }, [subTab, indexedActivities]);
 
   const calendarCells = useMemo(() => {
+    if (subTab !== 'calendario') return [];
     const year = calendarDate.getFullYear();
     const month = calendarDate.getMonth();
     const firstWeekday = new Date(year, month, 1).getDay();
@@ -310,23 +598,32 @@ export default function Activities() {
       });
     }
     return cells;
-  }, [calendarDate]);
+  }, [subTab, calendarDate]);
 
   const monthTotalSeconds = useMemo(() => {
+    if (subTab !== 'calendario') return 0;
     const prefix = `${calendarDate.getFullYear()}-${String(calendarDate.getMonth() + 1).padStart(
       2,
       '0'
     )}`;
-    return activities
-      .filter((a) => getLocalDateKey(a.startedAt).startsWith(prefix))
-      .reduce((acc, a) => acc + (a.durationSeconds || 0), 0);
-  }, [activities, calendarDate]);
+    let sum = 0;
+    for (const [dateKey, bucket] of Object.entries(calendarSummaryByDay)) {
+      if (dateKey.startsWith(prefix)) sum += bucket.totalSeconds;
+    }
+    return sum;
+  }, [subTab, calendarDate, calendarSummaryByDay]);
 
-  const selectedDayActivities = useMemo(() => {
-    return (activitiesByDayMap[selectedCalendarDay] || []).sort(
-      (a, b) => new Date(b.startedAt) - new Date(a.startedAt)
-    );
-  }, [activitiesByDayMap, selectedCalendarDay]);
+  const todayKey = useMemo(() => getLocalDateKey(new Date().toISOString()), []);
+  const selectedDayBucket = calendarSummaryByDay[selectedCalendarDay] || {
+    totalSeconds: 0,
+    count: 0,
+    items: [],
+  };
+  const visibleSelectedDayItems = selectedDayBucket.items.slice(0, visibleCalendarDayCount);
+  const remainingSelectedDayCount = Math.max(
+    0,
+    selectedDayBucket.items.length - visibleCalendarDayCount
+  );
 
   return (
     <div className="space-y-0">
@@ -341,7 +638,7 @@ export default function Activities() {
       <div className="flex items-end gap-1">
         <button
           type="button"
-          onClick={() => setSubTab('calendario')}
+          onClick={() => handleSwitchSubTab('calendario')}
           className={`px-6 py-3 text-xs font-semibold tracking-wider uppercase rounded-t-md transition-colors ${
             subTab === 'calendario'
               ? 'bg-white text-gray-800 shadow-sm'
@@ -352,7 +649,7 @@ export default function Activities() {
         </button>
         <button
           type="button"
-          onClick={() => setSubTab('historico')}
+          onClick={() => handleSwitchSubTab('historico')}
           className={`px-6 py-3 text-xs font-semibold tracking-wider uppercase rounded-t-md transition-colors ${
             subTab === 'historico'
               ? 'bg-white text-gray-800 shadow-sm'
@@ -367,7 +664,15 @@ export default function Activities() {
         {subTab === 'historico' ? (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-2xl font-light text-gray-700 tracking-tight">Histórico</h2>
+              <div className="flex items-baseline gap-3">
+                <h2 className="text-2xl font-light text-gray-700 tracking-tight">Histórico</h2>
+                {filteredActivities.length > 0 && (
+                  <span className="text-xs text-gray-400">
+                    {filteredActivities.length}{' '}
+                    {filteredActivities.length === 1 ? 'registro' : 'registros'}
+                  </span>
+                )}
+              </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -471,8 +776,12 @@ export default function Activities() {
                         type="date"
                         value={startDateInput}
                         onChange={(e) => {
-                          setStartDateInput(e.target.value);
-                          setAppliedFilters((prev) => ({ ...prev, startDate: e.target.value }));
+                          const val = e.target.value;
+                          setStartDateInput(val);
+                          startTransition(() => {
+                            setVisibleHistoryCount(INITIAL_HISTORY_BATCH);
+                            setAppliedFilters((prev) => ({ ...prev, startDate: val }));
+                          });
                         }}
                         className="w-full border border-gray-300 rounded px-2 py-1.5 text-xs text-gray-700 bg-white"
                       />
@@ -486,8 +795,12 @@ export default function Activities() {
                         type="date"
                         value={endDateInput}
                         onChange={(e) => {
-                          setEndDateInput(e.target.value);
-                          setAppliedFilters((prev) => ({ ...prev, endDate: e.target.value }));
+                          const val = e.target.value;
+                          setEndDateInput(val);
+                          startTransition(() => {
+                            setVisibleHistoryCount(INITIAL_HISTORY_BATCH);
+                            setAppliedFilters((prev) => ({ ...prev, endDate: val }));
+                          });
                         }}
                         className="w-full border border-gray-300 rounded px-2 py-1.5 text-xs text-gray-700 bg-white"
                       />
@@ -532,114 +845,44 @@ export default function Activities() {
                   <p className="text-center text-xs text-gray-400 py-12">
                     Carregando histórico de estudos...
                   </p>
-                ) : groupedDays.length === 0 ? (
+                ) : visibleGroupedDays.length === 0 ? (
                   <div className="text-center py-14 space-y-2 border border-dashed border-gray-200 rounded-xl">
                     <p className="text-sm text-gray-500">
                       Nenhuma atividade encontrada para os filtros selecionados.
                     </p>
                     <p className="text-xs text-gray-400">
-                      Clique em <strong>+ Nova Atividade</strong>, importe uma planilha <strong>.xlsx</strong> ou limpe os filtros.
+                      Clique em <strong>+ Nova Atividade</strong>, importe uma planilha{' '}
+                      <strong>.xlsx</strong> ou limpe os filtros.
                     </p>
                   </div>
                 ) : (
-                  groupedDays.map((group) => (
-                    <div key={group.dateKey} className="space-y-3">
-                      <div>
-                        <div className="flex items-center gap-3">
-                          <h3 className="text-2xl font-light text-gray-700 tracking-tight">
-                            {group.formattedDate}
-                          </h3>
-                          <span className="bg-[#E5E5FA] text-[#5252D4] text-xs font-bold px-3 py-0.5 rounded-full">
-                            {formatDuration(group.totalSeconds)}
-                          </span>
-                        </div>
-                        <p className="text-xs font-medium text-gray-500 mt-0.5">
-                          Total de atividades realizadas: {group.items.length}
-                        </p>
+                  <>
+                    {visibleGroupedDays.map((group) => (
+                      <HistoryDayGroup
+                        key={group.dateKey}
+                        group={group}
+                        onEdit={handleEditActivity}
+                        onDelete={handleDeleteActivity}
+                      />
+                    ))}
+
+                    {remainingHistoryCount > 0 && (
+                      <div ref={loadMoreRef} className="pt-2 flex flex-col items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setVisibleHistoryCount((prev) =>
+                              Math.min(filteredActivities.length, prev + HISTORY_BATCH_STEP)
+                            )
+                          }
+                          className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-5 py-2 rounded-full flex items-center gap-1.5"
+                        >
+                          <ChevronDown size={14} />
+                          Carregar mais atividades ({remainingHistoryCount} restantes)
+                        </button>
                       </div>
-
-                      <div className="divide-y divide-gray-200 border-b border-gray-200">
-                        {group.items.map((act) => {
-                          const typeMeta =
-                            STUDY_TYPE_META[act.studyType] || STUDY_TYPE_META.VIDEO;
-                          const TypeIcon = typeMeta.icon;
-
-                          return (
-                            <div
-                              key={act.id}
-                              onClick={() => openActivityModal(act)}
-                              className="activity-card-anim group py-3 px-2 -mx-2 rounded-lg cursor-pointer hover:bg-slate-50 transition-colors"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-2.5 min-w-0">
-                                  <span
-                                    className="w-3 h-3 rounded-full shrink-0"
-                                    style={{ backgroundColor: act.subject?.color || '#5252D4' }}
-                                  />
-                                  <span className="text-sm font-bold text-gray-800 truncate">
-                                    {act.subject?.name || 'Matéria'}
-                                  </span>
-                                  {act.content?.title && (
-                                    <span className="text-xs text-gray-500 truncate">
-                                      • {act.content.title}
-                                    </span>
-                                  )}
-                                </div>
-
-                                <div className="flex items-center gap-3.5 text-xs text-gray-500 shrink-0">
-                                  {act.exercisesTotal > 0 && (
-                                    <span
-                                      className="text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full"
-                                      title="Desempenho em exercícios"
-                                    >
-                                      {act.exercisesCorrect}/{act.exercisesTotal} acertos
-                                    </span>
-                                  )}
-
-                                  <span
-                                    className="flex items-center gap-1"
-                                    title="Horário de início"
-                                  >
-                                    <Clock size={13} className="text-gray-400" />
-                                    {formatTimeHHMM(act.startedAt)}
-                                  </span>
-
-                                  <span className="flex items-center gap-1" title="Duração">
-                                    <Timer size={13} className="text-gray-400" />
-                                    {formatDuration(act.durationSeconds)}
-                                  </span>
-
-                                  <span title={`Forma de estudo: ${typeMeta.label}`}>
-                                    <TypeIcon size={14} className="text-gray-500" />
-                                  </span>
-
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      if (window.confirm('Deseja excluir esta atividade?')) {
-                                        deleteActivity(act.id);
-                                      }
-                                    }}
-                                    className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-[#CC2947] p-1"
-                                    title="Excluir atividade"
-                                  >
-                                    <Trash2 size={13} />
-                                  </button>
-                                </div>
-                              </div>
-
-                              {act.notes && (
-                                <p className="text-xs italic text-gray-500 mt-1.5 leading-relaxed">
-                                  {act.notes}
-                                </p>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -676,6 +919,7 @@ export default function Activities() {
                       const now = new Date();
                       setCalendarDate(new Date(now.getFullYear(), now.getMonth(), 1));
                       setSelectedCalendarDay(getLocalDateKey(now.toISOString()));
+                      setVisibleCalendarDayCount(INITIAL_CALENDAR_DAY_BATCH);
                     }}
                     className="px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100"
                   >
@@ -729,19 +973,20 @@ export default function Activities() {
                       return <div key={`empty-${idx}`} className="h-24 bg-gray-50/40" />;
                     }
 
-                    const dayActs = activitiesByDayMap[cell.dateKey] || [];
-                    const daySeconds = dayActs.reduce(
-                      (acc, a) => acc + (a.durationSeconds || 0),
-                      0
-                    );
+                    const bucket = calendarSummaryByDay[cell.dateKey];
+                    const daySeconds = bucket?.totalSeconds || 0;
+                    const dayCount = bucket?.count || 0;
                     const isSelected = selectedCalendarDay === cell.dateKey;
-                    const isToday = getLocalDateKey(new Date().toISOString()) === cell.dateKey;
+                    const isToday = todayKey === cell.dateKey;
 
                     return (
                       <button
                         key={cell.dateKey}
                         type="button"
-                        onClick={() => setSelectedCalendarDay(cell.dateKey)}
+                        onClick={() => {
+                          setSelectedCalendarDay(cell.dateKey);
+                          setVisibleCalendarDayCount(INITIAL_CALENDAR_DAY_BATCH);
+                        }}
                         className={`h-24 p-2 text-left flex flex-col justify-between transition-colors ${
                           isSelected
                             ? 'bg-indigo-50/80 ring-2 ring-inset ring-[#5252D4]'
@@ -764,21 +1009,20 @@ export default function Activities() {
                           )}
                         </div>
 
-                        {dayActs.length > 0 && (
+                        {dayCount > 0 && (
                           <div className="space-y-1 w-full overflow-hidden">
                             <div className="flex items-center gap-1 flex-wrap">
-                              {dayActs.slice(0, 5).map((a) => (
+                              {bucket.dots.map((dot) => (
                                 <span
-                                  key={a.id}
+                                  key={dot.id}
                                   className="w-2 h-2 rounded-full"
-                                  style={{ backgroundColor: a.subject?.color || '#5252D4' }}
-                                  title={a.subject?.name}
+                                  style={{ backgroundColor: dot.color }}
+                                  title={dot.name}
                                 />
                               ))}
                             </div>
                             <p className="text-[10px] text-gray-500 truncate">
-                              {dayActs.length}{' '}
-                              {dayActs.length === 1 ? 'atividade' : 'atividades'}
+                              {dayCount} {dayCount === 1 ? 'atividade' : 'atividades'}
                             </p>
                           </div>
                         )}
@@ -797,13 +1041,11 @@ export default function Activities() {
                     </h3>
                   </div>
                   <span className="text-xs font-bold text-[#5252D4] bg-[#E5E5FA] px-2.5 py-0.5 rounded-full">
-                    {formatDuration(
-                      selectedDayActivities.reduce((acc, a) => acc + (a.durationSeconds || 0), 0)
-                    )}
+                    {formatDuration(selectedDayBucket.totalSeconds)}
                   </span>
                 </div>
 
-                {selectedDayActivities.length === 0 ? (
+                {selectedDayBucket.count === 0 ? (
                   <div className="text-center py-8 space-y-2">
                     <p className="text-xs text-gray-500">
                       Nenhuma atividade registrada neste dia.
@@ -821,42 +1063,29 @@ export default function Activities() {
                     </button>
                   </div>
                 ) : (
-                  <div className="divide-y divide-gray-200">
-                    {selectedDayActivities.map((act) => {
-                      const typeMeta = STUDY_TYPE_META[act.studyType] || STUDY_TYPE_META.VIDEO;
-                      const TypeIcon = typeMeta.icon;
-                      return (
-                        <div
-                          key={act.id}
-                          onClick={() => openActivityModal(act)}
-                          className="py-2.5 cursor-pointer hover:bg-white rounded px-2 -mx-2"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className="w-2.5 h-2.5 rounded-full shrink-0"
-                                style={{ backgroundColor: act.subject?.color || '#5252D4' }}
-                              />
-                              <span className="text-xs font-bold text-gray-800 truncate">
-                                {act.subject?.name}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 text-[11px] text-gray-500 shrink-0">
-                              <span>{formatTimeHHMM(act.startedAt)}</span>
-                              <span>•</span>
-                              <span>{formatDuration(act.durationSeconds)}</span>
-                              <TypeIcon size={12} />
-                            </div>
-                          </div>
-                          {act.notes && (
-                            <p className="text-[11px] italic text-gray-500 mt-1 line-clamp-2">
-                              {act.notes}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <>
+                    <div className="divide-y divide-gray-200 max-h-[520px] overflow-y-auto pr-1">
+                      {visibleSelectedDayItems.map((item) => (
+                        <CalendarSideRow
+                          key={item.id}
+                          item={item}
+                          onEdit={handleEditActivity}
+                        />
+                      ))}
+                    </div>
+
+                    {remainingSelectedDayCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVisibleCalendarDayCount((prev) => prev + CALENDAR_DAY_BATCH_STEP)
+                        }
+                        className="w-full bg-white hover:bg-indigo-50 border border-indigo-200 text-[#5252D4] text-xs font-semibold py-1.5 rounded-full"
+                      >
+                        Carregar mais ({remainingSelectedDayCount} restantes)
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </div>
