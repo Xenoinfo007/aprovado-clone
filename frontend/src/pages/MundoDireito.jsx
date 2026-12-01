@@ -45,6 +45,7 @@ const LEGAL_AREAS = [
   'Direito Empresarial',
   'Direito Ambiental',
   'Direito Eleitoral',
+  'Estatuto da Criança e do Adolescente',
 ];
 
 const INITIAL_VISIBLE = 36;
@@ -88,7 +89,9 @@ export default function MundoDireito() {
       all: 0,
       stf: 0,
       stj: 0,
+      tse: 0,
       sumulaVinculante: 0,
+      sumula: 0,
       precedente: 0,
       decisao: 0,
       pauta: 0,
@@ -150,10 +153,11 @@ export default function MundoDireito() {
       topic: topicFilter || undefined,
       readStatus: readFilter || undefined,
       q: searchQuery.trim() || undefined,
-      limit: 500,
+      limit: 1200,
     };
 
     if (activeView === 'sumulas-vinculantes') params.kind = 'SUMULA_VINCULANTE';
+    else if (activeView === 'sumulas') params.kind = 'SUMULA';
     else if (activeView === 'precedentes') params.kind = 'PRECEDENTE';
     else if (activeView === 'decisoes') params.kind = 'DECISAO';
     else if (activeView === 'pauta') params.kind = 'PAUTA';
@@ -505,6 +509,8 @@ export default function MundoDireito() {
         className:
           it.court === 'STF'
             ? 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-indigo-600 text-white'
+            : it.court === 'TSE'
+            ? 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-purple-600 text-white'
             : 'text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-emerald-600 text-white',
       },
       {
@@ -609,6 +615,13 @@ export default function MundoDireito() {
             count: facets.totals.sumulaVinculante,
             icon: Award,
             accent: 'bg-indigo-700 text-white',
+          },
+          {
+            id: 'sumulas',
+            label: 'Súmulas (STF / STJ / TSE)',
+            count: facets.totals.sumula,
+            icon: Scale,
+            accent: 'bg-emerald-700 text-white',
           },
           {
             id: 'precedentes',
@@ -871,9 +884,10 @@ export default function MundoDireito() {
               disabled={activeView === 'sumulas-vinculantes'}
               className="md:col-span-1 border border-gray-300 rounded-lg px-2 py-2 text-xs bg-white font-bold text-gray-700 disabled:opacity-50"
             >
-              <option value="">STF/STJ</option>
+              <option value="">Todos</option>
               <option value="STF">STF</option>
               <option value="STJ">STJ</option>
+              <option value="TSE">TSE</option>
             </select>
 
             <select
@@ -977,6 +991,7 @@ export default function MundoDireito() {
                       const isDizerODireito = item.sourceName === 'Dizer o Direito';
                       const isPauta = item.kind === 'PAUTA';
                       const isSV = item.kind === 'SUMULA_VINCULANTE';
+                      const isSumula = item.kind === 'SUMULA';
                       const isPrec = item.kind === 'PRECEDENTE';
 
                       return (
@@ -996,6 +1011,8 @@ export default function MundoDireito() {
                                 className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
                                   item.court === 'STF'
                                     ? 'bg-indigo-600 text-white'
+                                    : item.court === 'TSE'
+                                    ? 'bg-purple-600 text-white'
                                     : 'bg-emerald-600 text-white'
                                 }`}
                               >
@@ -1023,6 +1040,8 @@ export default function MundoDireito() {
                               <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
                                 {isSV
                                   ? 'Súmula Vinculante'
+                                  : isSumula
+                                  ? 'Súmula'
                                   : isPrec
                                   ? 'Precedente / Informativo'
                                   : isPauta
@@ -1108,7 +1127,7 @@ export default function MundoDireito() {
                                 className="bg-[#5252D4] hover:bg-[#4343B8] text-white text-xs font-semibold px-3.5 py-1.5 rounded-full flex items-center gap-1.5 shadow-sm"
                               >
                                 <FileText size={12} />
-                                {isSV
+                                {isSV || isSumula
                                   ? 'Ler Súmula Completa'
                                   : isDizerODireito
                                   ? 'Ler Comentário Completo'
@@ -1262,6 +1281,7 @@ export default function MundoDireito() {
                       className="w-full border border-gray-300 rounded-lg px-2.5 py-2 text-xs bg-white"
                     >
                       <option value="SUMULA_VINCULANTE">Súmula Vinculante</option>
+                      <option value="SUMULA">Súmula (STF/STJ/TSE)</option>
                       <option value="PRECEDENTE">Precedente / Info</option>
                       <option value="DECISAO">Decisão Recente</option>
                       <option value="PAUTA">Em Pauta</option>
@@ -1278,6 +1298,7 @@ export default function MundoDireito() {
                     >
                       <option value="STF">STF</option>
                       <option value="STJ">STJ</option>
+                      <option value="TSE">TSE</option>
                     </select>
                   </div>
 

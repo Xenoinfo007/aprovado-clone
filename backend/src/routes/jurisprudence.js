@@ -1,6 +1,14 @@
 import express from 'express';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { prisma } from '../server.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const DRIVE_LIBRARY_PATH = path.join(__dirname, '..', 'data', 'driveJurisprudence.json');
+let driveSeedChecked = false;
 import {
   cleanLegacyReadableText,
   fetchPageReadableContent,
@@ -900,16 +908,14 @@ function classifyLegalDocument(
 }
 
 async function ensureSeedLibrary() {
-  // Normaliza registros antigos de versões anteriores (ex.: 'SUMULA' -> 'SUMULA_VINCULANTE' ou 'PRECEDENTE')
+  if (driveSeedChecked) return;
+
+  // Normaliza eventuais Súmulas Vinculantes salvas com tipo antigo
   await prisma.$executeRawUnsafe(`
     UPDATE "JurisprudenceItem"
     SET "kind" = 'SUMULA_VINCULANTE', "relevance" = 'ALTA'
-    WHERE "kind" = 'SUMULA' AND (lower("referenceCode") LIKE '%vinculante%' OR lower("title") LIKE '%vinculante%')
-  `);
-  await prisma.$executeRawUnsafe(`
-    UPDATE "JurisprudenceItem"
-    SET "kind" = 'PRECEDENTE', "relevance" = 'ALTA'
-    WHERE "kind" = 'SUMULA'
+    WHERE "kind" IN ('SUMULA', 'PRECEDENTE')
+      AND (lower("referenceCode") LIKE '%vinculante%' OR lower("title") LIKE '%vinculante%')
   `);
   await prisma.$executeRawUnsafe(`
     UPDATE "JurisprudenceItem"
@@ -917,31 +923,66 @@ async function ensureSeedLibrary() {
     WHERE COALESCE("publishedYear", 0) < 1960 AND "publishedAt" IS NOT NULL
   `);
 
-  for (const item of CURATED_LEGAL_LIBRARY) {
-    const fullContent =
-      item.fullContent ||
-      `${item.referenceCode.toUpperCase()} (${item.court} • ${item.publishedYear})\n\nENUNCIADO OFICIAL:\n${item.summary}`;
+  // Verifica se a biblioteca consolidada do Drive (v3.1.0) já está no banco local
+  const driveCountRow = await prisma.$queryRawUnsafe(
+    `SELECT COUNT(*) as total FROM "JurisprudenceItem" WHERE "id" LIKE 'drive-%'`
+  );
+  const existingDriveCount = Number(driveCountRow?.[0]?.total || 0);
 
-    await prisma.$executeRawUnsafe(
-      `INSERT OR IGNORE INTO "JurisprudenceItem"
-        ("id", "court", "kind", "sourceName", "referenceCode", "area", "topicsJson", "title", "summary", "fullContent", "url", "publishedAt", "publishedYear", "relevance", "scheduledDate", "notifyEnabled", "isRead", "notes")
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, 0, '')`,
-      item.id,
-      item.court,
-      item.kind,
-      item.sourceName,
-      item.referenceCode,
-      item.area,
-      JSON.stringify(item.topics),
-      item.title,
-      item.summary,
-      fullContent,
-      item.url,
-      item.publishedAt,
-      item.publishedYear,
-      item.relevance || 'ALTA'
-    );
+  let libraryToSeed = [...CURATED_LEGAL_LIBRARY];
+  if (fs.existsSync(DRIVE_LIBRARY_PATH)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(DRIVE_LIBRARY_PATH, 'utf8'));
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        libraryToSeed = [...parsed, ...CURATED_LEGAL_LIBRARY];
+      }
+    } catch (err) {
+      console.error('[DriveLibrary Load Error]', err?.message || err);
+    }
   }
+
+  // Só executa o batch de inserção se faltarem registros do Drive no banco
+  if (existingDriveCount < 1100) {
+    // Remove duplicatas antigas da base curada de SV (sv-*) se agora temos drive-sv-* completos
+    await prisma.$executeRawUnsafe(
+      `DELETE FROM "JurisprudenceItem" WHERE "id" LIKE 'sv-%' OR "id" LIKE 'sum-sv-%' OR "id" LIKE 'sum-stj-%' OR "id" LIKE 'sum-stf-%'`
+    ).catch(() => {});
+
+    try {
+      await prisma.$executeRawUnsafe('BEGIN TRANSACTION;');
+      for (const item of libraryToSeed) {
+        const fullContent =
+          item.fullContent ||
+          `${(item.referenceCode || item.title).toUpperCase()} (${item.court} • ${item.publishedYear})\n\nENUNCIADO OFICIAL:\n${item.summary}`;
+
+        await prisma.$executeRawUnsafe(
+          `INSERT OR IGNORE INTO "JurisprudenceItem"
+            ("id", "court", "kind", "sourceName", "referenceCode", "area", "topicsJson", "title", "summary", "fullContent", "url", "publishedAt", "publishedYear", "relevance", "scheduledDate", "notifyEnabled", "isRead", "notes")
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, 0, '')`,
+          item.id,
+          item.court,
+          item.kind,
+          item.sourceName || 'Biblioteca Jurídica',
+          item.referenceCode || '',
+          item.area,
+          JSON.stringify(item.topics || []),
+          item.title,
+          item.summary || '',
+          fullContent,
+          item.url || '',
+          item.publishedAt || `${item.publishedYear || 2024}-06-15T12:00:00.000Z`,
+          Number(item.publishedYear) || 2024,
+          item.relevance || 'ALTA'
+        );
+      }
+      await prisma.$executeRawUnsafe('COMMIT;');
+    } catch (err) {
+      await prisma.$executeRawUnsafe('ROLLBACK;').catch(() => {});
+      console.error('[SeedLibrary Transaction Error]', err?.message || err);
+    }
+  }
+
+  driveSeedChecked = true;
 }
 
 async function purgeJunkRecords() {
@@ -952,6 +993,7 @@ async function purgeJunkRecords() {
   for (const row of rows) {
     // Nunca apaga a biblioteca curada offline nem cadastros manuais do usuário
     if (
+      String(row.id).startsWith('drive-') ||
       String(row.id).startsWith('sv-') ||
       String(row.id).startsWith('prec-') ||
       String(row.id).startsWith('jur-custom-')
@@ -1237,7 +1279,7 @@ function hydrateRow(row) {
     title: row.title,
     summary: cleanLegacyReadableText(row.summary || '').replace(/\n+/g, ' '),
     fullContent,
-    hasFullContent: fullContent.length >= 160 || row.kind === 'SUMULA_VINCULANTE',
+    hasFullContent: fullContent.length >= 160 || row.kind === 'SUMULA_VINCULANTE' || row.kind === 'SUMULA',
     url: row.url || '',
     publishedAt: row.publishedAt,
     scheduledDate: row.scheduledDate || '',
@@ -1267,7 +1309,7 @@ router.get('/', async (req, res) => {
     } = req.query;
 
     const allRows = await prisma.$queryRawUnsafe(
-      `SELECT * FROM "JurisprudenceItem" ORDER BY COALESCE("publishedYear", 2000) DESC, "publishedAt" DESC LIMIT 1800`
+      `SELECT * FROM "JurisprudenceItem" ORDER BY COALESCE("publishedYear", 2000) DESC, "publishedAt" DESC LIMIT 3000`
     );
     const hydrated = allRows.map(hydrateRow);
 
@@ -1277,7 +1319,9 @@ router.get('/', async (req, res) => {
     const topicSet = new Set();
     let stfCount = 0;
     let stjCount = 0;
+    let tseCount = 0;
     let svCount = 0;
+    let sumulaCount = 0;
     let precCount = 0;
     let decisaoCount = 0;
     let pautaCount = 0;
@@ -1290,8 +1334,11 @@ router.get('/', async (req, res) => {
       item.topics.forEach((t) => topicSet.add(t));
 
       if (item.court === 'STF') stfCount += 1;
-      if (item.court === 'STJ') stjCount += 1;
+      else if (item.court === 'STJ') stjCount += 1;
+      else if (item.court === 'TSE') tseCount += 1;
+
       if (item.kind === 'SUMULA_VINCULANTE') svCount += 1;
+      else if (item.kind === 'SUMULA') sumulaCount += 1;
       else if (item.kind === 'PRECEDENTE') precCount += 1;
       else if (item.kind === 'PAUTA') pautaCount += 1;
       else decisaoCount += 1;
@@ -1335,7 +1382,7 @@ router.get('/', async (req, res) => {
       return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
     });
 
-    const maxItems = Math.min(600, Math.max(20, Number(limit) || 400));
+    const maxItems = Math.min(1200, Math.max(20, Number(limit) || 1000));
 
     res.json({
       items: filtered.slice(0, maxItems),
@@ -1353,7 +1400,9 @@ router.get('/', async (req, res) => {
           all: hydrated.length,
           stf: stfCount,
           stj: stjCount,
+          tse: tseCount,
           sumulaVinculante: svCount,
+          sumula: sumulaCount,
           precedente: precCount,
           decisao: decisaoCount,
           pauta: pautaCount,
@@ -1396,7 +1445,7 @@ router.post('/sync-sumulas', async (_req, res) => {
         const classified = classifyLegalDocument(s.title, s.summary, 'STJ', [], s.areaHint || '', 'STJ Oficial');
         await upsertJurisprudenceRecord({
           ...s,
-          kind: 'PRECEDENTE',
+          kind: 'SUMULA',
           relevance: 'ALTA',
           area: classified.area,
           topics: classified.topics,
@@ -1446,7 +1495,7 @@ router.get('/:id/content', async (req, res) => {
     if (!rows?.[0]) return res.status(404).json({ error: 'Registro não encontrado.' });
 
     const item = hydrateRow(rows[0]);
-    if (item.kind === 'SUMULA_VINCULANTE' || (item.fullContent && item.fullContent.length >= 350)) {
+    if (item.kind === 'SUMULA_VINCULANTE' || item.kind === 'SUMULA' || (item.fullContent && item.fullContent.length >= 350)) {
       if (!item.fullContent) item.fullContent = item.summary;
       return res.json(item);
     }
@@ -1501,7 +1550,7 @@ router.post('/', async (req, res) => {
     }
 
     const auto = classifyLegalDocument(title, `${summary} ${fullContent}`, court);
-    const validKind = ['SUMULA_VINCULANTE', 'PRECEDENTE', 'DECISAO', 'PAUTA'].includes(
+    const validKind = ['SUMULA_VINCULANTE', 'SUMULA', 'PRECEDENTE', 'DECISAO', 'PAUTA'].includes(
       String(kind).toUpperCase()
     )
       ? String(kind).toUpperCase()
@@ -1517,7 +1566,7 @@ router.post('/', async (req, res) => {
         ("id", "court", "kind", "sourceName", "referenceCode", "area", "topicsJson", "title", "summary", "fullContent", "url", "publishedAt", "publishedYear", "relevance", "scheduledDate", "notifyEnabled", "isRead", "notes")
        VALUES (?, ?, ?, 'Cadastro Manual', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
       id,
-      validKind === 'SUMULA_VINCULANTE' ? 'STF' : String(court).toUpperCase() === 'STF' ? 'STF' : 'STJ',
+      validKind === 'SUMULA_VINCULANTE' ? 'STF' : ['STF', 'STJ', 'TSE'].includes(String(court).toUpperCase()) ? String(court).toUpperCase() : 'STJ',
       validKind,
       String(referenceCode).trim(),
       String(area).trim() || auto.area,
@@ -1572,7 +1621,7 @@ router.patch('/:id', async (req, res) => {
         id
       );
     }
-    if (kind && ['SUMULA_VINCULANTE', 'PRECEDENTE', 'DECISAO', 'PAUTA'].includes(String(kind).toUpperCase())) {
+    if (kind && ['SUMULA_VINCULANTE', 'SUMULA', 'PRECEDENTE', 'DECISAO', 'PAUTA'].includes(String(kind).toUpperCase())) {
       await prisma.$executeRawUnsafe(
         `UPDATE "JurisprudenceItem" SET "kind" = ? WHERE "id" = ?`,
         String(kind).toUpperCase(),
